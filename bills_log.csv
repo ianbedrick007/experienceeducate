@@ -1,0 +1,48 @@
+companyId,requestId,version,origin,friendlyName,currencyCode,exchangeRate,createdAt,modifiedAt,decisionDate,requestStatus,total,attachments,events,documentName,description,date,additionalInformation,_request_type,_author_full_name,_ai_review
+217548e6-7d1b-4fe9-91ff-0db924bd3577,96d17947-016c-48df-9126-1ae12960a6cf,0,approvalmax,Omni test,USD,1.0,2026-08-08T23:40:01.0316669+00:00,2026-08-08T23:40:49.4029779+00:00,,on-approval,5.0,"[{""attachmentId"": ""a2ed91a8-b306-41d1-871a-7784cdc82426"", ""fileName"": ""Form A Omni.pdf"", ""fileSize"": 10673636}]","[{""eventType"": ""requesterSubmitted"", ""eventDate"": ""2026-08-08T23:40:49.4008041+00:00"", ""authorId"": ""a3f1c134-33c6-4d93-b816-d7c3ebea5b66"", ""isSystem"": false, ""comment"": null, ""commentId"": null, ""commentAttachments"": []}]",test,"
+<p>test</p>
+",,[],StandaloneDocument,Ian Quaynor,
+217548e6-7d1b-4fe9-91ff-0db924bd3577,4e651286-84ee-4bb0-a9b4-55bd21387615,0,approvalmax,Omni test,USD,1.0,2026-08-09T00:02:37.9937382+00:00,2026-08-09T00:03:26.122857+00:00,,on-approval,2.0,"[{""attachmentId"": ""daa8b4c1-703a-41ed-a183-a11114e484b0"", ""fileName"": ""Kenkey Express invoice.pdf"", ""fileSize"": 44455}]","[{""eventType"": ""requesterSubmitted"", ""eventDate"": ""2026-08-09T00:03:26.1206224+00:00"", ""authorId"": ""a3f1c134-33c6-4d93-b816-d7c3ebea5b66"", ""isSystem"": false, ""comment"": null, ""commentId"": null, ""commentAttachments"": []}]",test,"
+<p>test</p>
+",,[],StandaloneDocument,Ian Quaynor,AI Review Skipped: No OPENROUTER_API_KEY provided.
+217548e6-7d1b-4fe9-91ff-0db924bd3577,2fdc205c-9d40-4718-b294-4e6ad86297e6,0,approvalmax,Omni test,USD,1.0,2026-08-09T00:04:32.0208683+00:00,2026-08-09T00:05:02.8110265+00:00,,on-approval,3.0,"[{""attachmentId"": ""e99ff648-d9b2-45e5-94e3-dbe7c83e05a6"", ""fileName"": ""Mensaano invoice.pdf"", ""fileSize"": 44292}]","[{""eventType"": ""requesterSubmitted"", ""eventDate"": ""2026-08-09T00:05:02.8091168+00:00"", ""authorId"": ""a3f1c134-33c6-4d93-b816-d7c3ebea5b66"", ""isSystem"": false, ""comment"": null, ""commentId"": null, ""commentAttachments"": []}]",test,"
+<p>test</p>
+",,[],StandaloneDocument,Ian Quaynor,AI Review Skipped: No OPENROUTER_API_KEY provided.
+217548e6-7d1b-4fe9-91ff-0db924bd3577,255454d5-15a1-4323-b2f3-4c3e6a7ca417,0,approvalmax,Omni MENSAANO,USD,1.0,2026-08-09T00:05:26.5354804+00:00,2026-08-09T00:05:50.3355494+00:00,,on-approval,6.0,"[{""attachmentId"": ""36bd3b64-6d57-4c57-8b5a-9b42fa5ffd75"", ""fileName"": ""Mensaano invoice.pdf"", ""fileSize"": 44292}]","[{""eventType"": ""requesterSubmitted"", ""eventDate"": ""2026-08-09T00:05:50.3334843+00:00"", ""authorId"": ""a3f1c134-33c6-4d93-b816-d7c3ebea5b66"", ""isSystem"": false, ""comment"": null, ""commentId"": null, ""commentAttachments"": []}]",MENSAANO,"
+<p>TEST</p>
+",,[],StandaloneDocument,Ian Quaynor,AI Review Skipped: No OPENROUTER_API_KEY provided.
+217548e6-7d1b-4fe9-91ff-0db924bd3577,c5f3d9ab-2e0d-4259-a7b3-9a750c8729a4,0,approvalmax,Omni MENSAANO,USD,1.0,2026-08-09T00:06:22.4864741+00:00,2026-08-09T00:06:51.6415916+00:00,,on-approval,300000.0,"[{""attachmentId"": ""72e500d9-9c38-401a-ad75-90e0caa7d855"", ""fileName"": ""Mensaano invoice.pdf"", ""fileSize"": 44292}]","[{""eventType"": ""requesterSubmitted"", ""eventDate"": ""2026-08-09T00:06:51.6397782+00:00"", ""authorId"": ""a3f1c134-33c6-4d93-b816-d7c3ebea5b66"", ""isSystem"": false, ""comment"": null, ""commentId"": null, ""commentAttachments"": []}]",MENSAANO,"
+<p>OK</p>
+",,[],StandaloneDocument,Ian Quaynor,"### Bill Review Summary
+
+**Summary**
+This bill from ""Omni MENSAANO,"" submitted by Ian Quaynor, represents a request for payment in the amount of $300,000. The submission lacks a formal invoice date and provides only a minimal, non-descriptive justification (""OK"") for the expenditure.
+
+**Anomalies and Missing Information**
+*   **Suspiciously High Total:** A $300,000 charge is a significant expenditure that requires rigorous justification. Given the lack of line items, project scope, or contract reference, this amount is flagged as high-risk.
+*   **Insufficient Description:** The description field contains only the word ""OK,"" which is inadequate for a transaction of this magnitude. It fails to explain what goods or services were provided.
+*   **Missing Date:** The `date` field is null. While the system logged the submission date, the actual document date on the invoice itself is missing, which is a compliance concern.
+*   **Lack of Detail:** There is no breakdown of costs, taxes, or service periods, making it impossible to audit the legitimacy of the charge based on the provided metadata.
+
+**Categorization**
+*   **Category:** **Services/Consulting** (Note: Due to the lack of specific details, this is an estimation based on the high dollar amount and the nature of the vendor name ""Mensaano,"" which is often associated with professional service firms.)
+
+**Recommendation:**
+**Do not approve.** This request should be rejected until the requester provides a detailed breakdown of the services rendered, a formal invoice document, and a clearer justification for the $300,000 cost."
+217548e6-7d1b-4fe9-91ff-0db924bd3577,7aefde9e-51fa-4fb0-a1dc-dab235df705e,0,approvalmax,Omni anything,USD,1.0,2026-08-09T11:19:48.7661506+00:00,2026-08-09T11:20:07.2368168+00:00,,on-approval,10.0,[],"[{""eventType"": ""requesterSubmitted"", ""eventDate"": ""2026-08-09T11:20:07.2348144+00:00"", ""authorId"": ""a3f1c134-33c6-4d93-b816-d7c3ebea5b66"", ""isSystem"": false, ""comment"": null, ""commentId"": null, ""commentAttachments"": []}]",anything,"
+<p>ok</p>
+",,[],StandaloneDocument,Ian Quaynor,"### Bill Review
+
+**Summary**
+This is a low-value expense request submitted by Ian Quaynor for a service or item identified as ""Omni anything."" The request is currently pending approval and lacks any meaningful descriptive detail.
+
+**Anomalies and Missing Information**
+*   **Missing Date:** The bill lacks a transaction or invoice date, which is standard for financial record-keeping.
+*   **Lack of Supporting Documentation:** There are no attachments (e.g., invoice, receipt, or contract) to verify the nature of the expense or the legitimacy of the vendor.
+*   **Vague Description:** The description (""ok"") is insufficient for auditing purposes and does not explain what is being purchased or why it is a valid business expense.
+*   **Total:** At $10.00, the total is not unusually high, but the lack of context makes it impossible to determine if the spend is appropriate.
+
+**Categorization**
+*   **Uncategorized/Miscellaneous:** Due to the vague nature of the request, it is currently impossible to classify this as Software, Hardware, or Services. 
+
+**Recommendation:** Do not approve this request in its current state. Request the missing invoice attachment and a clear explanation of what is being purchased."
