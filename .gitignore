@@ -1,3 +1,13 @@
 .env
 .idea/
 __pycache__/
+*.pyc
+.venv/
+cloudflared.exe
+downloads/
+logs/
+token.json
+credentials.json
+.claude
+.agents/
+bills_log.csv

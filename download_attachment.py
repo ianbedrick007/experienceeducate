@@ -8,8 +8,6 @@ from services.approvalmax import get_access_token
 import requests
 
 
-
-
 def download_attachment():
     try:
         # This will automatically regenerate the token if expired!

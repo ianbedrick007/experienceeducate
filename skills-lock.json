@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "skills": {
+    "nylas-api": {
+      "source": "nylas/skills",
+      "sourceType": "github",
+      "skillPath": "skills/nylas-api/SKILL.md",
+      "computedHash": "a4fe44c8a21c3135f489e982b739183b69d3c20b5fe0bb2a034782b9ec4f1b34"
+    },
+    "nylas-cli": {
+      "source": "nylas/skills",
+      "sourceType": "github",
+      "skillPath": "skills/nylas-cli/SKILL.md",
+      "computedHash": "be903959f4351baba722d086326ebbf782d717328f639c5315c81068f6520e9d"
+    }
+  }
+}
