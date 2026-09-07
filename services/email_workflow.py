@@ -14,6 +14,7 @@ from services.approvalmax import (
     find_payment_tracker_by_invoice,
     append_to_payment_tracker,
     update_payment_tracker_row,
+    update_sheetson_row,
     clean_html,
     format_date
 )
@@ -140,7 +141,18 @@ def process_nylas_message(grant_id: str, message_id: str):
                 logger.info(f"Searching Sheet1 for matching ApprovalMax bill with URA/Invoice '{inv_number}'...")
                 sheet1_match = find_sheet1_record_by_ura(inv_number)
                 if sheet1_match:
-                    logger.info(f"MATCH FOUND in Sheet1: RequestId={sheet1_match.get('requestId')}, Status={sheet1_match.get('requestStatus')}")
+                    req_id = sheet1_match.get("requestId")
+                    logger.info(f"MATCH FOUND in Sheet1: RequestId={req_id}, Status={sheet1_match.get('requestStatus')}")
+                    
+                    # Update Sheet1's URA Number if it was previously empty or a fallback documentName
+                    current_ura = str(sheet1_match.get("uraNumber") or "").strip()
+                    if req_id and current_ura != inv_number:
+                        logger.info(f"Updating Sheet1 record {req_id} with official URA/FDN '{inv_number}' (was '{current_ura}')...")
+                        update_sheetson_row(req_id, {
+                            "uraNumber": inv_number,
+                            "fiscalDocumentNumber": inv_number
+                        })
+
                     request_details = (
                         clean_html(sheet1_match.get("description")) or
                         clean_html(sheet1_match.get("additionalInformation")) or

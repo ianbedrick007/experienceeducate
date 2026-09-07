@@ -49,11 +49,13 @@ def append_to_sheetson(row_data: dict, max_retries: int = 3) -> bool:
     for attempt in range(1, max_retries + 1):
         try:
             resp = requests.post(url, headers=headers, json=row_data, timeout=35)
-            if resp.status_code in [200, 201]:
-                print(f"[Sheetson] SUCCESS: Appended record to Google Sheet (rowIndex: {resp.json().get('rowIndex')}).")
+            data = resp.json() if resp.status_code in [200, 201] else {}
+            if resp.status_code in [200, 201] and data.get("type") != "SheetsonError":
+                print(f"[Sheetson] SUCCESS: Appended record to Google Sheet (rowIndex: {data.get('rowIndex')}).")
                 return True
             else:
-                print(f"[Sheetson] WARNING (Attempt {attempt}/{max_retries}): Failed to append [{resp.status_code}]: {resp.text}")
+                error_detail = data.get("name") or data.get("message") or resp.text
+                print(f"[Sheetson] WARNING (Attempt {attempt}/{max_retries}): Failed to append [{resp.status_code}]: {error_detail}")
         except Exception as e:
             print(f"[Sheetson] WARNING (Attempt {attempt}/{max_retries}): Request failed: {e}")
 
@@ -78,24 +80,30 @@ def update_sheetson_row(request_id: str, updates: dict, max_retries: int = 3) ->
 
             results = []
             if resp.status_code == 200:
-                results = resp.json().get("results", [])
+                data = resp.json()
+                if data.get("type") != "SheetsonError":
+                    results = data.get("results", [])
 
             # Fallback: Query first 100 rows if where search is empty
             if not results:
                 resp_fallback = requests.get(search_url, headers=headers, params={"limit": 100}, timeout=35)
                 if resp_fallback.status_code == 200:
-                    all_res = resp_fallback.json().get("results", [])
-                    results = [r for r in all_res if str(r.get("requestId")) == str(request_id)]
+                    data_fallback = resp_fallback.json()
+                    if data_fallback.get("type") != "SheetsonError":
+                        all_res = data_fallback.get("results", [])
+                        results = [r for r in all_res if str(r.get("requestId")) == str(request_id)]
 
             if results and results[0].get("rowIndex"):
                 row_index = results[0]["rowIndex"]
                 patch_url = f"{SHEETSON_BASE_URL}/{SHEETSON_SHEET_NAME}/{row_index}"
                 patch_resp = requests.patch(patch_url, headers=headers, json=updates, timeout=35)
-                if patch_resp.status_code in [200, 204]:
+                patch_data = patch_resp.json() if patch_resp.status_code in [200, 204] else {}
+                if patch_resp.status_code in [200, 204] and patch_data.get("type") != "SheetsonError":
                     print(f"[Sheetson] SUCCESS: Sheetson row {row_index} updated to '{status_label}'.")
                     return True
                 else:
-                    print(f"[Sheetson] WARNING (Attempt {attempt}/{max_retries}): Failed to update row [{patch_resp.status_code}]: {patch_resp.text}")
+                    error_detail = patch_data.get("name") or patch_data.get("message") or patch_resp.text
+                    print(f"[Sheetson] WARNING (Attempt {attempt}/{max_retries}): Failed to update row [{patch_resp.status_code}]: {error_detail}")
             else:
                 print(f"[Sheetson] WARNING (Attempt {attempt}/{max_retries}): No matching row found for requestId {request_id}")
 
@@ -121,11 +129,13 @@ def append_to_payment_tracker(row_data: dict, max_retries: int = 3) -> bool:
     for attempt in range(1, max_retries + 1):
         try:
             resp = requests.post(url, headers=headers, json=row_data, timeout=35)
-            if resp.status_code in [200, 201]:
-                print(f"[Payment Tracker] SUCCESS: Appended record to Payment Tracker (rowIndex: {resp.json().get('rowIndex')}).")
+            data = resp.json() if resp.status_code in [200, 201] else {}
+            if resp.status_code in [200, 201] and data.get("type") != "SheetsonError":
+                print(f"[Payment Tracker] SUCCESS: Appended record to Payment Tracker (rowIndex: {data.get('rowIndex')}).")
                 return True
             else:
-                print(f"[Payment Tracker] WARNING (Attempt {attempt}/{max_retries}): Failed to append [{resp.status_code}]: {resp.text}")
+                error_detail = data.get("name") or data.get("message") or resp.text
+                print(f"[Payment Tracker] WARNING (Attempt {attempt}/{max_retries}): Failed to append [{resp.status_code}]: {error_detail}")
         except Exception as e:
             print(f"[Payment Tracker] WARNING (Attempt {attempt}/{max_retries}): Request failed: {e}")
 
@@ -232,6 +242,7 @@ def find_payment_tracker_by_invoice(invoice_number: str, max_retries: int = 3) -
 def update_payment_tracker_row(row_index: int, updates: dict, max_retries: int = 3) -> bool:
     """
     Updates a specific row in the Payment Tracker sheet.
+    If row is not found or fails, automatically falls back to appending.
     """
     patch_url = f"{SHEETSON_BASE_URL}/{SHEETSON_PAYMENT_TRACKER_SHEET_NAME}/{row_index}"
     headers = get_sheetson_headers()
@@ -239,18 +250,24 @@ def update_payment_tracker_row(row_index: int, updates: dict, max_retries: int =
     for attempt in range(1, max_retries + 1):
         try:
             resp = requests.patch(patch_url, headers=headers, json=updates, timeout=35)
-            if resp.status_code in [200, 204]:
+            data = resp.json() if resp.status_code == 200 else {}
+            if resp.status_code in [200, 204] and data.get("type") != "SheetsonError":
                 print(f"[Payment Tracker] SUCCESS: Row {row_index} updated with {list(updates.keys())}.")
                 return True
             else:
-                print(f"[Payment Tracker] WARNING (Attempt {attempt}/{max_retries}): Update failed [{resp.status_code}]: {resp.text}")
+                error_detail = data.get("name") or data.get("message") or resp.text
+                print(f"[Payment Tracker] WARNING (Attempt {attempt}/{max_retries}): Update failed: {error_detail}")
+                if "NotFound" in str(error_detail) or "RowNotFound" in str(error_detail):
+                    print(f"[Payment Tracker] Row {row_index} not found on Sheetson. Falling back to appending new record...")
+                    return append_to_payment_tracker(updates)
         except Exception as e:
             print(f"[Payment Tracker] WARNING (Attempt {attempt}/{max_retries}): Error updating row: {e}")
 
         if attempt < max_retries:
             time.sleep(2 * attempt)
 
-    return False
+    print(f"[Payment Tracker] ERROR: Failed to update row {row_index} after {max_retries} attempts. Appending as fallback...")
+    return append_to_payment_tracker(updates)
 
 
 
@@ -599,14 +616,6 @@ def handle_bill_approved(company_id: str, request_id: str, request_type: str, ti
     doc_name = str(data.get("documentNumber") or data.get("name") or "").strip()
     description = clean_html(data.get("description") or "")
 
-    # Update Sheetson row matching requestId in Sheet1
-    update_payload = {
-        "requestStatus": "Approved",
-        "decisionDate": decision_date,
-        "events": summarize_events(data.get("events", []))
-    }
-    update_sheetson_row(request_id, update_payload)
-
     # Two-way sync: Find matching row in Payment Tracker and update finance approval date & details
     try:
         # Check by documentName / invoiceNumber in Payment Tracker
@@ -620,8 +629,17 @@ def handle_bill_approved(company_id: str, request_id: str, request_type: str, ti
             if description and not tracker_match.get("requestDetails"):
                 tracker_updates["requestDetails"] = description
             update_payment_tracker_row(row_idx, tracker_updates)
+
+            # If Payment Tracker has the real FDN / URA number, backfill Sheet1 as well
+            real_fdn = tracker_match.get("invoiceNumber")
+            if real_fdn and real_fdn != "N/A" and real_fdn != doc_name:
+                update_payload["uraNumber"] = real_fdn
+                update_payload["fiscalDocumentNumber"] = real_fdn
     except Exception as sync_err:
         print(f"[Payment Tracker Sync] Error during approval two-way sync: {sync_err}")
+
+    # Update Sheetson row matching requestId in Sheet1
+    update_sheetson_row(request_id, update_payload)
 
 
 def handle_bill_rejected(company_id: str, request_id: str, request_type: str, timestamp: str, token: str):

@@ -27,6 +27,10 @@ def list_webhooks():
 
 def update_webhook_url(new_url: str):
     """Updates existing webhook URL or creates a new one if none exists."""
+    new_url = new_url.strip()
+    if not new_url.startswith("http://") and not new_url.startswith("https://"):
+        new_url = f"https://{new_url}"
+
     if not new_url.endswith("/webhook/nylas"):
         new_url = new_url.rstrip("/") + "/webhook/nylas"
 

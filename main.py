@@ -132,13 +132,28 @@ async def handle_approvalmax_webhook(
         logger.error("Missing x-am-signature header")
         raise HTTPException(status_code=401, detail="Missing signature header")
 
-    raw_payload = await request.body()
-    computed_hash = hmac.new(WEBHOOK_SECRET, raw_payload, hashlib.sha256).digest()
-    computed_signature = base64.b64encode(computed_hash).decode('utf-8')
+    webhook_key = os.getenv("APPROVALMAX_WEBHOOK_KEY", "").strip()
+    if not webhook_key:
+        logger.error("APPROVALMAX_WEBHOOK_KEY environment variable is missing or empty!")
+        raise HTTPException(status_code=500, detail="ApprovalMax webhook key not configured on server")
 
-    if not hmac.compare_digest(computed_signature, x_am_signature):
-        logger.error("Invalid ApprovalMax webhook signature received.")
-        raise HTTPException(status_code=401, detail="Invalid signature")
+    raw_payload = await request.body()
+
+    # Try Base64-decoded key first
+    try:
+        decoded_secret = base64.b64decode(webhook_key)
+        computed_hash = hmac.new(decoded_secret, raw_payload, hashlib.sha256).digest()
+        computed_sig = base64.b64encode(computed_hash).decode('utf-8')
+    except Exception:
+        computed_sig = None
+
+    # Fallback to plain UTF-8 key if base64 didn't match or failed
+    if not computed_sig or not hmac.compare_digest(computed_sig, x_am_signature):
+        plain_hash = hmac.new(webhook_key.encode('utf-8'), raw_payload, hashlib.sha256).digest()
+        plain_sig = base64.b64encode(plain_hash).decode('utf-8')
+        if not hmac.compare_digest(plain_sig, x_am_signature):
+            logger.error("Invalid ApprovalMax webhook signature received. Verification failed.")
+            raise HTTPException(status_code=401, detail="Invalid signature")
 
     payload = await request.json()
     logger.info(f"ApprovalMax payload verified: {payload}")
