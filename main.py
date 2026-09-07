@@ -54,6 +54,24 @@ WEBHOOK_SECRET = base64.b64decode(WEBHOOK_SECRET_B64) if WEBHOOK_SECRET_B64 else
 NYLAS_WEBHOOK_SECRET = os.getenv("NYLAS_WEBHOOK_SECRET", "")
 
 
+from fastapi.responses import RedirectResponse
+
+
+@app.get("/auth/approvalmax")
+async def start_approvalmax_auth():
+    """Redirects user to ApprovalMax OAuth authorization page."""
+    client_id = os.getenv("APPROVALMAX_CLIENT_ID")
+    redirect_uri = os.getenv("APPROVALMAX_REDIRECT_URI")
+    auth_url = (
+        f"https://identity.approvalmax.com/connect/authorize"
+        f"?client_id={client_id}"
+        f"&response_type=code"
+        f"&scope=openid%20profile%20email%20offline_access%20approvalmax.api"
+        f"&redirect_uri={redirect_uri}"
+    )
+    return RedirectResponse(url=auth_url)
+
+
 @app.get("/callback")
 async def oauth_callback(
         request: Request,
@@ -97,20 +115,26 @@ async def oauth_callback(
         access_token = tokens.get("access_token")
         refresh_token = tokens.get("refresh_token")
 
-        env_path = os.path.join(os.path.dirname(__file__), ".env")
-        from dotenv import set_key
-        if access_token:
-            set_key(env_path, "INITIAL_ACCESS_TOKEN", access_token)
-        if refresh_token:
-            set_key(env_path, "INITIAL_REFRESH_TOKEN", refresh_token)
+        try:
+            env_path = os.path.join(os.path.dirname(__file__), ".env")
+            from dotenv import set_key
+            if access_token:
+                set_key(env_path, "INITIAL_ACCESS_TOKEN", access_token)
+            if refresh_token:
+                set_key(env_path, "INITIAL_REFRESH_TOKEN", refresh_token)
+        except Exception:
+            pass
 
         update_token_cache(access_token, refresh_token)
-        logger.info("OAuth exchange successful! Tokens saved to .env")
+        logger.info("OAuth exchange successful! In-memory token cache updated.")
 
         return {
             "status": "success",
-            "message": "OAuth exchange successful! Tokens have been automatically saved to .env.",
-            "tokens_saved": True
+            "message": "OAuth exchange successful! ApprovalMax is now authorized and connected.",
+            "access_token_preview": f"{access_token[:15]}...",
+            "refresh_token_preview": f"{refresh_token[:15]}...",
+            "INITIAL_ACCESS_TOKEN": access_token,
+            "INITIAL_REFRESH_TOKEN": refresh_token
         }
     else:
         logger.error(f"Failed to exchange code for tokens [{token_resp.status_code}]: {token_resp.text}")

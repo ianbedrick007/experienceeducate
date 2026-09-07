@@ -297,11 +297,20 @@ def get_access_token() -> str:
     if TOKEN_CACHE["access_token"] and current_time < TOKEN_CACHE["expires_at"] - 60:
         return TOKEN_CACHE["access_token"]
 
+    client_id = os.getenv("APPROVALMAX_CLIENT_ID") or APPROVALMAX_CLIENT_ID
+    client_secret = os.getenv("APPROVALMAX_CLIENT_SECRET") or APPROVALMAX_CLIENT_SECRET
+    refresh_token = TOKEN_CACHE.get("refresh_token") or os.getenv("INITIAL_REFRESH_TOKEN")
+
+    if not refresh_token:
+        if TOKEN_CACHE.get("access_token"):
+            return TOKEN_CACHE["access_token"]
+        raise RuntimeError("No ApprovalMax refresh token available. Please visit /auth/approvalmax to authorize.")
+
     payload = {
         "grant_type": "refresh_token",
-        "refresh_token": TOKEN_CACHE["refresh_token"],
-        "client_id": APPROVALMAX_CLIENT_ID,
-        "client_secret": APPROVALMAX_CLIENT_SECRET,
+        "refresh_token": refresh_token,
+        "client_id": client_id,
+        "client_secret": client_secret,
     }
     headers = {"Content-Type": "application/x-www-form-urlencoded"}
     response = requests.post(APPROVALMAX_TOKEN_URL, data=payload, headers=headers, timeout=10)
@@ -310,17 +319,27 @@ def get_access_token() -> str:
         TOKEN_CACHE["access_token"] = data["access_token"]
         TOKEN_CACHE["expires_at"] = time.time() + data.get("expires_in", 3600)
 
-        env_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), ".env")
-        from dotenv import set_key
-        set_key(env_path, "INITIAL_ACCESS_TOKEN", data["access_token"])
+        try:
+            env_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), ".env")
+            from dotenv import set_key
+            set_key(env_path, "INITIAL_ACCESS_TOKEN", data["access_token"])
+        except Exception:
+            pass
 
         if "refresh_token" in data:
             TOKEN_CACHE["refresh_token"] = data["refresh_token"]
-            set_key(env_path, "INITIAL_REFRESH_TOKEN", data["refresh_token"])
+            try:
+                set_key(env_path, "INITIAL_REFRESH_TOKEN", data["refresh_token"])
+            except Exception:
+                pass
 
         return TOKEN_CACHE["access_token"]
     else:
-        raise RuntimeError(f"Token refresh failed [{response.status_code}]: {response.text}")
+        # If refresh failed but an access token is in cache, fallback to it
+        if TOKEN_CACHE.get("access_token"):
+            logger.warning(f"Refresh failed [{response.status_code}], attempting fallback with cached access token.")
+            return TOKEN_CACHE["access_token"]
+        raise RuntimeError(f"ApprovalMax Token refresh failed [{response.status_code}]: {response.text}. Please visit /auth/approvalmax to re-authorize.")
 
 
 def sanitize_name(name: str) -> str:
