@@ -1,0 +1,32 @@
+{
+  "reference_date": "2026-09-15",
+  "bill_data": {
+    "documentNumber": "INV-2026-909",
+    "friendlyName": "Nile Logistics Ltd",
+    "currencyCode": "UGX",
+    "total": 1450000.0,
+    "date": "2026-09-10",
+    "businessClass": "SEE CHANGE",
+    "description": "Regional Youth Bootcamp Equipment Transport"
+  },
+  "llm_extraction": {
+    "overall_status": "REJECT",
+    "amount_match": false,
+    "requires_director_approval": false,
+    "summary": "Bill total 1,450,000 UGX does not match URA e-invoice gross of 1,200,000 UGX.",
+    "extracted_invoice": {
+      "vendor_name": "Nile Logistics Ltd",
+      "invoice_amount": 1200000.0,
+      "invoice_date": "2026-09-10",
+      "ura_reference": "FDN-2026-909001"
+    },
+    "checks": [
+      {"check_id": "C1", "label": "URA E-Invoice / E-Receipt", "result": "PASS", "detail": "FDN-2026-909001 present."}
+    ]
+  },
+  "expected": {
+    "overall_status": "REJECT",
+    "amount_match": false,
+    "requires_director_approval": false
+  }
+}

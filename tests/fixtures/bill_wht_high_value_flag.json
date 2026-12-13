@@ -1,0 +1,34 @@
+{
+  "reference_date": "2026-09-15",
+  "bill_data": {
+    "documentNumber": "INV-2026-505",
+    "friendlyName": "Victoria ICT Solutions Uganda Ltd",
+    "currencyCode": "UGX",
+    "total": 2820000.0,
+    "date": "2026-09-08",
+    "businessClass": "EXP",
+    "description": "Server maintenance and networking hardware net of 6% WHT"
+  },
+  "llm_extraction": {
+    "overall_status": "FLAG",
+    "amount_match": true,
+    "requires_director_approval": true,
+    "summary": "Invoice gross 3,000,000 UGX matches net bill 2,820,000 UGX after 6% WHT; exceeds 2M UGX threshold requiring Director approval.",
+    "extracted_invoice": {
+      "vendor_name": "Victoria ICT Solutions Uganda Ltd",
+      "invoice_amount": 3000000.0,
+      "invoice_date": "2026-09-08",
+      "ura_reference": "FDN-2026-550505"
+    },
+    "checks": [
+      {"check_id": "C1", "label": "URA E-Invoice / E-Receipt", "result": "PASS", "detail": "URA FDN-2026-550505 verified."},
+      {"check_id": "C3", "label": "Required Documentation Completeness", "result": "PASS", "detail": "All procurement docs attached."},
+      {"check_id": "C4", "label": "Vendor Name Consistency", "result": "PASS", "detail": "Exact match."}
+    ]
+  },
+  "expected": {
+    "overall_status": "FLAG",
+    "amount_match": true,
+    "requires_director_approval": true
+  }
+}

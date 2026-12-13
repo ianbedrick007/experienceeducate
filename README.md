@@ -1,143 +1,73 @@
-# Experience Educate Webhook Server
+# Experience Educate! Finance & Compliance Automation
 
-A FastAPI application that automates fiscal document and bill approval workflows by integrating **Nylas** (email webhooks), **ApprovalMax** (bill approval webhooks & OAuth), **OpenRouter** (AI extraction and review), **Google Drive** (document storage), and **Sheetson** (spreadsheet logging).
-
----
-
-## Prerequisites
-
-- **Python 3.10+**
-- **Virtual environment** (`.venv` recommended)
-- **Cloudflare Tunnel** (`cloudflared.exe` in the project root or on `PATH`) if running locally with `run_app.py` to expose webhooks publicly.
-- Credentials/API keys for Nylas, ApprovalMax, OpenRouter, Google Drive, and Sheetson.
+A domain-layered FastAPI service automating accounts payable compliance, document bundling, and two-way URA fiscal e-invoice reconciliation for **Educate! Uganda** across **ApprovalMax**, **Nylas**, **OpenRouter**, **Google Drive**, and **Google Sheets**.
 
 ---
 
-## 1. Installation
+## Repository Layout
 
-Create and activate a virtual environment, then install dependencies:
+```text
+app/
+  api/            # FastAPI routes (webhooks, auth, health) — thin controllers only
+  workflows/      # Business orchestration (bill_lifecycle.py, fiscal_email.py, reconciliation.py)
+  integrations/   # Pure API clients (approvalmax.py, nylas.py, google_drive.py, google_sheets.py, openrouter.py)
+  compliance/     # Deterministic rules + AI reviewer + versioned policy config (policies/uganda_v1.yaml)
+  models/         # SQLAlchemy DB models & Pydantic schemas (bills, invoices, webhook_events, oauth_tokens)
+  core/           # Settings (pydantic-settings), structured logging, Sentry init, HMAC & PDF utilities
+scripts/          # Dev/ops CLIs (run_local.py, manage_webhook.py, get_google_token.py, sort_sheet1.gs)
+docs/             # PRD.md, ARCHITECTURE.md, RUNBOOK.md
+tests/            # Unit + golden-fixture tests for compliance rules & webhook flows
+```
 
-### Windows (PowerShell)
+---
+
+## Quick Start
+
+### 1. Install Dependencies
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 ```
 
-### macOS / Linux
+### 2. Configure `.env` & OAuth Credentials
+Configure `.env` (see [docs/RUNBOOK.md](docs/RUNBOOK.md) for the full variable reference), then optional OAuth helpers:
 ```bash
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
+# Generate Google Drive + Sheets OAuth token.json
+python scripts/get_google_token.py
+```
+
+### 3. Run the Server
+```bash
+# Local dev with Cloudflare Quick Tunnel + automatic Nylas webhook sync
+python scripts/run_local.py
+
+# Or run FastAPI directly
+uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+```
+
+### 4. Run Tests
+```bash
+python -m unittest discover -s tests -v
 ```
 
 ---
 
-## 2. Configuration
-
-### Environment Variables (`.env`)
-
-Create a `.env` file in the project root with the following variables:
-
-```env
-# ApprovalMax
-APPROVALMAX_CLIENT_ID=
-APPROVALMAX_CLIENT_SECRET=
-APPROVALMAX_REDIRECT_URI=
-APPROVALMAX_WEBHOOK_KEY=
-INITIAL_ACCESS_TOKEN=
-INITIAL_REFRESH_TOKEN=
-
-# Nylas
-NYLAS_API_KEY=
-NYLAS_API_URI=https://api.us.nylas.com
-NYLAS_WEBHOOK_SECRET=
-
-# OpenRouter (AI extraction & review)
-OPENROUTER_API_KEY=
-OPENROUTER_MODEL=
-
-# Google Drive
-GOOGLE_APPLICATION_CREDENTIALS=
-GOOGLE_DRIVE_FOLDER_ID=
-
-# Sheetson
-SHEETSON_API_KEY=
-SHEETSON_SPREADSHEET_ID=
-SHEETSON_SHEET_NAME=
-SHEETSON_PAYMENT_TRACKER_SHEET_NAME=
-SHEETSON_BASE_URL=
-```
-
-### Google Drive OAuth Token (`token.json`)
-
-If authenticating with Google Drive via OAuth:
-1. Place your Google Cloud OAuth `client_secret.json` in the project root.
-2. Run the token generator script and complete the browser login:
-   ```bash
-   python get_google_token.py
-   ```
-   This saves `token.json` in the root directory for automatic uploads.
-
-### ApprovalMax OAuth
-
-Once the server is running, visit `http://127.0.0.1:8000/auth/approvalmax` in your browser to authorize ApprovalMax. The `/callback` endpoint automatically exchanges the authorization code and updates `INITIAL_ACCESS_TOKEN` and `INITIAL_REFRESH_TOKEN` in `.env`.
-
----
-
-## 3. Running the Application
-
-### Option A: Local Development with Cloudflare Tunnel (Recommended)
-
-`run_app.py` starts the FastAPI server on port `8000`, launches a `cloudflared.exe` quick tunnel, and automatically registers/updates the `/webhook/nylas` URL (and `NYLAS_WEBHOOK_SECRET`) with Nylas:
-
-```bash
-python run_app.py
-```
-
-Press `Ctrl+C` to stop both the server and the tunnel cleanly.
-
-### Option B: Run FastAPI Server Directly
-
-Start the server with auto-reload for development:
-```bash
-python main.py
-```
-
-Or run with `uvicorn` (as configured in `Procfile` for production/cloud deployment):
-```bash
-uvicorn main:app --host 0.0.0.0 --port 8000
-```
-
-Once running, verify the server is up by visiting:
-- `http://127.0.0.1:8000/health`
-
----
-
-## 4. Endpoints
+## HTTP Endpoints
 
 | Method | Path | Description |
 | :--- | :--- | :--- |
-| `GET` | `/` / `/health` | Health check endpoint |
-| `GET` | `/auth/approvalmax` | Starts the ApprovalMax OAuth2 flow |
-| `GET` | `/callback` | Handles ApprovalMax OAuth2 callback and saves tokens |
-| `POST` | `/webhook/approvalmax` | Receives and verifies ApprovalMax webhook events (`x-am-signature`) |
-| `GET` | `/webhook/nylas` | Handles Nylas webhook verification challenge |
-| `POST` | `/webhook/nylas` | Receives and verifies Nylas email events (`x-nylas-signature`) |
+| `GET` | `/` , `/health` | Service health, version, and environment status |
+| `GET` | `/auth/approvalmax` | Initiates ApprovalMax OAuth2 authorization flow |
+| `GET` | `/callback` | Handles ApprovalMax OAuth2 callback and persists tokens |
+| `POST` | `/webhook/approvalmax` | Verifies `x-am-signature` and processes ApprovalMax bill lifecycle events |
+| `GET` | `/webhook/nylas` | Responds to Nylas webhook verification challenges |
+| `POST` | `/webhook/nylas` | Verifies `x-nylas-signature` and processes incoming URA fiscal emails |
 
 ---
 
-## 5. Utility Scripts & Tests
+## Documentation
 
-- **Manage Nylas webhooks manually:**
-  ```bash
-  # List registered webhooks
-  python manage_webhook.py
-
-  # Update webhook URL manually
-  python manage_webhook.py https://your-public-url.example.com
-  ```
-- **Run unit tests:**
-  ```bash
-  python -m unittest discover tests
-  ```
+- **Product Requirements**: [docs/PRD.md](docs/PRD.md)
+- **System Architecture**: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+- **Operations & Developer Runbook**: [docs/RUNBOOK.md](docs/RUNBOOK.md)

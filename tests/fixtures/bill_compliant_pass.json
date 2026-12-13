@@ -1,0 +1,52 @@
+{
+  "reference_date": "2026-09-15",
+  "bill_data": {
+    "documentNumber": "INV-2026-101",
+    "friendlyName": "Kampala Stationers Ltd",
+    "currencyCode": "UGX",
+    "exchangeRate": 1.0,
+    "total": 850000.0,
+    "date": "2026-09-05T00:00:00+00:00",
+    "createdAt": "2026-09-10T09:15:00+00:00",
+    "modifiedAt": "2026-09-10T09:15:00+00:00",
+    "requestStatus": "Submitted",
+    "businessClass": "EBA",
+    "description": "<p>Stationery and printing supplies for Jinja regional office</p>",
+    "additionalInformation": "PO-2026-88",
+    "attachments": [
+      {
+        "attachmentId": "636c51df-3861-4029-8fe8-b57470f013b8",
+        "fileName": "URA_EInvoice_101.pdf",
+        "fileSize": 120400
+      }
+    ],
+    "events": [
+      {
+        "eventType": "requesterSubmitted",
+        "authorId": "a3f1c134-33c6-4d93-b816-d7c3ebea5b66"
+      }
+    ]
+  },
+  "llm_extraction": {
+    "overall_status": "PASS",
+    "amount_match": true,
+    "requires_director_approval": false,
+    "summary": "All vendor payment documents (PO, signed delivery note, URA e-invoice) are complete and amounts match.",
+    "extracted_invoice": {
+      "vendor_name": "Kampala Stationers Ltd",
+      "invoice_amount": 850000.0,
+      "invoice_date": "2026-09-05",
+      "ura_reference": "FDN-2026-009911"
+    },
+    "checks": [
+      {"check_id": "C1", "label": "URA E-Invoice / E-Receipt", "result": "PASS", "detail": "Valid URA EFRIS reference FDN-2026-009911."},
+      {"check_id": "C3", "label": "Required Documentation Completeness", "result": "PASS", "detail": "PO, quotations, signed delivery note, and URA e-receipt present."},
+      {"check_id": "C4", "label": "Vendor Name Consistency", "result": "PASS", "detail": "Vendor name matches URA trade name."}
+    ]
+  },
+  "expected": {
+    "overall_status": "PASS",
+    "amount_match": true,
+    "requires_director_approval": false
+  }
+}

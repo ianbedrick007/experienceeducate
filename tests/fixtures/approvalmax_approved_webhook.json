@@ -1,0 +1,13 @@
+{
+  "Events": [
+    {
+      "EventType": "ApprovalDecisionMade",
+      "EventSubType": "Approved",
+      "RequestType": "QBooksBill",
+      "RequestId": "f473099f-2b0a-40c5-833f-7b6e1e366a7f",
+      "CompanyId": "217548e6-7d1b-4fe9-91ff-0db924bd3577",
+      "TimeStamp": "2026-09-12T14:30:00.0000000+00:00"
+    }
+  ],
+  "Entropy": "GoldenApprovedFixture002"
+}
