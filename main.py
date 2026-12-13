@@ -54,21 +54,24 @@ WEBHOOK_SECRET = base64.b64decode(WEBHOOK_SECRET_B64) if WEBHOOK_SECRET_B64 else
 NYLAS_WEBHOOK_SECRET = os.getenv("NYLAS_WEBHOOK_SECRET", "")
 
 
+import urllib.parse
 from fastapi.responses import RedirectResponse
 
 
 @app.get("/auth/approvalmax")
 async def start_approvalmax_auth():
-    """Redirects user to ApprovalMax OAuth authorization page."""
+    """Redirects user to ApprovalMax OAuth authorization page with valid scopes."""
     client_id = os.getenv("APPROVALMAX_CLIENT_ID")
     redirect_uri = os.getenv("APPROVALMAX_REDIRECT_URI")
-    auth_url = (
-        f"https://identity.approvalmax.com/connect/authorize"
-        f"?client_id={client_id}"
-        f"&response_type=code"
-        f"&scope=openid%20profile%20email%20offline_access%20approvalmax.api"
-        f"&redirect_uri={redirect_uri}"
-    )
+    scope = os.getenv("APPROVALMAX_SCOPES", "openid https://www.approvalmax.com/scopes/public_api offline_access")
+
+    params = {
+        "client_id": client_id,
+        "response_type": "code",
+        "scope": scope,
+        "redirect_uri": redirect_uri
+    }
+    auth_url = f"https://identity.approvalmax.com/connect/authorize?{urllib.parse.urlencode(params)}"
     return RedirectResponse(url=auth_url)
 
 

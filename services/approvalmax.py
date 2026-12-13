@@ -6,6 +6,8 @@ import requests
 import time
 from datetime import datetime
 
+from googleapiclient.discovery import build
+from services.google_drive import authenticate
 from services.logger import setup_logger
 from services.local_storage import append_to_csv
 from services.google_drive import (
@@ -52,6 +54,7 @@ def append_to_sheetson(row_data: dict, max_retries: int = 3) -> bool:
             data = resp.json() if resp.status_code in [200, 201] else {}
             if resp.status_code in [200, 201] and data.get("type") != "SheetsonError":
                 print(f"[Sheetson] SUCCESS: Appended record to Google Sheet (rowIndex: {data.get('rowIndex')}).")
+                sort_sheet1_by_date()
                 return True
             else:
                 error_detail = data.get("name") or data.get("message") or resp.text
@@ -64,6 +67,50 @@ def append_to_sheetson(row_data: dict, max_retries: int = 3) -> bool:
 
     print("[Sheetson] ERROR: All retry attempts to append row to Google Sheet failed.")
     return False
+
+
+def sort_sheet1_by_date() -> None:
+    """Sorts Sheet1 by createdAt descending using Google Sheets API (single atomic call)."""
+    spreadsheet_id = os.getenv("GOOGLE_SPREADSHEET_ID")
+    if not spreadsheet_id:
+        return
+    try:
+        creds = authenticate()
+        service = build('sheets', 'v4', credentials=creds)
+
+        # Get sheet GID and header row in one call
+        meta = service.spreadsheets().get(spreadsheetId=spreadsheet_id).execute()
+        sheet_gid = None
+        for s in meta.get('sheets', []):
+            if s['properties']['title'] == SHEETSON_SHEET_NAME:
+                sheet_gid = s['properties']['sheetId']
+                break
+        if sheet_gid is None:
+            print(f"[Sheets Sort] Sheet '{SHEETSON_SHEET_NAME}' not found in spreadsheet.")
+            return
+
+        header_resp = service.spreadsheets().values().get(
+            spreadsheetId=spreadsheet_id,
+            range=f"'{SHEETSON_SHEET_NAME}'!1:1"
+        ).execute()
+        headers = header_resp.get('values', [[]])[0]
+
+        if 'createdAt' not in headers:
+            print("[Sheets Sort] 'createdAt' column not found — skipping sort.")
+            return
+
+        col_idx = headers.index('createdAt')
+
+        service.spreadsheets().batchUpdate(
+            spreadsheetId=spreadsheet_id,
+            body={"requests": [{"sortRange": {
+                "range": {"sheetId": sheet_gid, "startRowIndex": 1},
+                "sortSpecs": [{"dimensionIndex": col_idx, "sortOrder": "DESCENDING"}]
+            }}]}
+        ).execute()
+        print(f"[Sheets Sort] Sheet1 sorted by createdAt descending.")
+    except Exception as e:
+        print(f"[Sheets Sort] WARNING: Could not sort sheet: {e}")
 
 
 def update_sheetson_row(request_id: str, updates: dict, max_retries: int = 3) -> bool:

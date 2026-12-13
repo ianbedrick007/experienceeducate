@@ -14,7 +14,19 @@ NYLAS_API_URI = os.getenv("NYLAS_API_URI", "https://api.us.nylas.com")
 
 
 def update_nylas_webhook(public_url: str):
-    """Syncs the public tunnel URL with Nylas webhook."""
+    """
+    Synchronize and configure the Nylas webhook endpoint with the Nylas API.
+
+    Queries the Nylas API for existing webhooks using configured API credentials.
+    If a webhook is already registered, its callback destination is modified to
+    point to the designated path on the provided host. If no webhook exists, a new
+    webhook registration is created for tracking message creation events. When
+    successful, the corresponding webhook secret is saved to the environment file.
+
+    :param public_url: The base public URL to which the webhook path will be
+        appended.
+    :return: None.
+    """
     webhook_url = public_url.rstrip("/") + "/webhook/nylas"
     headers = {
         "Authorization": f"Bearer {NYLAS_API_KEY}",
@@ -65,6 +77,21 @@ def update_nylas_webhook(public_url: str):
 
 
 def main():
+    """
+    Launch and orchestrate the local webhook server and public tunnel.
+
+    Execute the primary lifecycle for the webhook system by initializing the
+    FastAPI server in a background subprocess, provisioning an external ingress
+    endpoint using Cloudflare Tunnel, and synchronizing the acquired public URL
+    with the Nylas webhook service. Manage output streaming via background
+    threads and sustain execution until interrupted, ensuring clean termination
+    of managed child processes upon exit.
+
+    :return: None.
+    :rtype: None
+    :raises OSError: If the server executable or Cloudflare binary cannot be
+        located or executed.
+    """
     print("=" * 70)
     print("🚀 STARTING EXPERIENCE EDUCATE WEBHOOK SYSTEM")
     print("=" * 70)
