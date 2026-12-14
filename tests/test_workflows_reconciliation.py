@@ -133,6 +133,7 @@ class TestWorkflowsAndReconciliation(unittest.TestCase):
         self.assertEqual(sheet_payload["requestId"], "f473099f-2b0a-40c5-833f-7b6e1e366a7f")
         self.assertEqual(sheet_payload["uraNumber"], "FDN-2026-009911")
         self.assertEqual(sheet_payload["aiDecision"], "PASS")
+        self.assertEqual(sheet_payload["comments"], "Passed")
         self.assertEqual(sheet_payload["authorFullName"], "Sarah Namukasa")
         self.assertIn("Folder: https://drive.google.com", sheet_payload["driveLinks"])
         self.assertIn("File: https://drive.google.com", sheet_payload["driveLinks"])
@@ -182,6 +183,7 @@ class TestWorkflowsAndReconciliation(unittest.TestCase):
         updated_req_id, update_fields = mock_sheets.update_bill_row_by_request_id.call_args[0]
         self.assertEqual(updated_req_id, "f473099f-2b0a-40c5-833f-7b6e1e366a7f")
         self.assertEqual(update_fields["requestStatus"], "Approved")
+        self.assertEqual(update_fields["comments"], "Passed")
         self.assertEqual(update_fields["uraNumber"], "FDN-OFFICIAL-9911")
 
         # 4. Process ApprovalRejected webhook -> status must be Rejected
@@ -235,7 +237,7 @@ class TestWorkflowsAndReconciliation(unittest.TestCase):
 
         email_wf.process_webhook(nylas_webhook)
 
-        # Verify Sheet1 received backfilled official URA FDN
+        # Verify Bill Reviews received backfilled official URA FDN
         mock_sheets.update_bill_row_by_request_id.assert_called_once_with(
             "f473099f-2b0a-40c5-833f-7b6e1e366a7f",
             {

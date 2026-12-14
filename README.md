@@ -11,9 +11,11 @@ app/
   api/            # FastAPI routes (webhooks, auth, health) — thin controllers only
   workflows/      # Business orchestration (bill_lifecycle.py, fiscal_email.py, reconciliation.py)
   integrations/   # Pure API clients (approvalmax.py, nylas.py, google_drive.py, google_sheets.py, openrouter.py)
-  compliance/     # Deterministic rules + AI reviewer + versioned policy config (policies/uganda_v1.yaml)
+  compliance/     # Deterministic rules + AI reviewer + versioned YAML policy loader
   models/         # SQLAlchemy DB models & Pydantic schemas (bills, invoices, webhook_events, oauth_tokens)
   core/           # Settings (pydantic-settings), structured logging, Sentry init, HMAC & PDF utilities
+config/
+  compliance/     # Immutable versioned compliance policies (uganda_v1.yaml, ...)
 scripts/          # Dev/ops CLIs (run_local.py, manage_webhook.py, get_google_token.py, sort_sheet1.gs)
 docs/             # PRD.md, ARCHITECTURE.md, RUNBOOK.md
 tests/            # Unit + golden-fixture tests for compliance rules & webhook flows

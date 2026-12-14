@@ -29,7 +29,7 @@ Create `.env` in the repository root:
 | `LOG_JSON` | No | `false` | Emit structured JSON logs (`true` recommended in production) |
 | `DATABASE_URL` | No | `sqlite:///.../educate_finance.db` | SQLAlchemy database URL (SQLite or PostgreSQL) |
 | `SENTRY_DSN` | No | *(empty)* | Enables Sentry error & trace reporting when set |
-| `COMPLIANCE_POLICY_VERSION` | No | `uganda_v1` | Active YAML policy under `app/compliance/policies/` |
+| `COMPLIANCE_POLICY_VERSION` | No | *(auto: highest in `config/compliance/`)* | Pins a specific YAML policy version (e.g., `uganda_v1`) |
 | `APPROVALMAX_CLIENT_ID` | Yes | — | ApprovalMax OAuth2 Client ID |
 | `APPROVALMAX_CLIENT_SECRET` | Yes | — | ApprovalMax OAuth2 Client Secret |
 | `APPROVALMAX_REDIRECT_URI` | Yes | — | Registered callback URL (`https://<host>/callback`) |
@@ -42,12 +42,10 @@ Create `.env` in the repository root:
 | `OPENROUTER_API_KEY` | Recommended | — | OpenRouter API key for multimodal compliance & extraction |
 | `OPENROUTER_MODEL` | No | `google/gemini-3.7-flash` | Multimodal model identifier on OpenRouter |
 | `GOOGLE_DRIVE_FOLDER_ID` | Yes | — | Parent Google Drive folder ID for bill subfolders |
-| `GOOGLE_SPREADSHEET_ID` | Optional | — | Spreadsheet ID for native Google Sheets v4 sorting |
+| `GOOGLE_SPREADSHEET_ID` | Yes | — | Target Google Spreadsheet ID for Google Sheets API v4 |
+| `GOOGLE_BILLS_SHEET_NAME` | No | `Bill Reviews` | Bills ledger tab name |
+| `GOOGLE_PAYMENT_TRACKER_SHEET_NAME` | No | `Payment Tracker` | URA fiscal invoice payment tracker tab name |
 | `GOOGLE_APPLICATION_CREDENTIALS` | Conditional | `credentials.json` | Service account file path or inline JSON (if not using `token.json`) |
-| `SHEETSON_API_KEY` | Yes | — | Sheetson v2 API bearer token |
-| `SHEETSON_SPREADSHEET_ID` | Yes | — | Target Google Spreadsheet ID in Sheetson |
-| `SHEETSON_SHEET_NAME` | No | `Sheet1` | Bills ledger tab name |
-| `SHEETSON_PAYMENT_TRACKER_SHEET_NAME` | No | `Payment Tracker` | URA fiscal invoice payment tracker tab name |
 
 ---
 
@@ -120,11 +118,11 @@ python -m unittest discover -s tests -v
 
 ## 6. Updating Compliance Policies
 
-Compliance thresholds and transaction documentation rules live in `app/compliance/policies/`:
-1. Copy `app/compliance/policies/uganda_v1.yaml` to `app/compliance/policies/uganda_v2.yaml`.
-2. Update thresholds (e.g., `director_approval_ugx`, `wht_rate`, `invoice_max_age_days`, `documentation_requirements`) and increment `version: "uganda_v2"`.
+Declarative compliance thresholds, per-rule `enabled` / `on_violation` severities, multi-currency limits, and transaction documentation checklists live in `config/compliance/`:
+1. Treat released policy files as immutable. Copy `config/compliance/uganda_v1.yaml` to `config/compliance/uganda_v2.yaml`.
+2. Update rule blocks (e.g., `director_threshold.thresholds_by_currency`, `withholding_tax.rate`, `invoice_recency.max_age_days`, `on_violation: FLAG | FAIL`, `documentation_completeness.categories`) and increment `version: "uganda_v2"` and `semantic_version`.
 3. Add golden-fixture regression tests in `tests/test_compliance_rules.py`.
-4. Set `COMPLIANCE_POLICY_VERSION=uganda_v2` in `.env` and restart the server. Every reviewed bill records its `policy_version` in the `bills` database table for audit traceability.
+4. Set `COMPLIANCE_POLICY_VERSION=uganda_v2` in `.env` (or leave unset to automatically resolve to the highest version in `config/compliance/`) and restart the server. Every reviewed bill records its `policy_version` in `bills.policy_version` in the database for historical auditing.
 
 ---
 
@@ -136,4 +134,4 @@ Compliance thresholds and transaction documentation rules live in `app/complianc
 | **`401 Invalid signature` on `/webhook/nylas`** | Tunnel URL rotated without updating `NYLAS_WEBHOOK_SECRET` | Re-run `python scripts/manage_webhook.py <public_url>` or restart `python scripts/run_local.py` to re-sync secret. |
 | **`RuntimeError: ApprovalMax token refresh failed`** | Refresh token revoked or expired after inactivity | Visit `/auth/approvalmax` in a browser to complete a fresh OAuth handshake. |
 | **`AI Review Skipped` / Regex fallback used** | `OPENROUTER_API_KEY` unset or OpenRouter rate-limited | Verify `OPENROUTER_API_KEY` and quota; bills/invoices remain logged with `FLAG` / regex extraction so no events are lost. |
-| **Sheetson row update logs `No Sheet1 row found`** | `Approved` event arrived for a bill created prior to webhook onboarding or tab name mismatch | Verify `SHEETSON_SHEET_NAME` matches exact tab title (`Sheet1`) and `requestId` column header exists in Row 1. |
+| **Google Sheets row update logs `No 'Bill Reviews' row found`** | `Approved` event arrived for a bill created prior to webhook onboarding or tab name mismatch | Verify `GOOGLE_BILLS_SHEET_NAME` matches exact tab title (`Bill Reviews`) and `requestId` column header exists in Row 1. |

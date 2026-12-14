@@ -11,7 +11,7 @@ from typing import Any, Literal
 
 from sqlalchemy import select
 
-from app.compliance.reviewer import ComplianceReviewer
+from app.compliance.reviewer import ComplianceReviewer, format_review_comment
 from app.compliance.rules import clean_numerical_value
 from app.core.config import Settings, get_settings
 from app.core.logging import get_logger, set_correlation_id
@@ -33,33 +33,44 @@ from app.workflows.reconciliation import ReconciliationWorkflow
 
 logger = get_logger("workflows.bill_lifecycle")
 
-EventCategory = Literal["submitted", "approved", "rejected"]
+EventCategory = Literal["submitted", "approved", "rejected", "unknown"]
 
 
 def classify_approvalmax_event(event_type: str, event_sub_type: str = "") -> EventCategory:
     """
-    Classify an ApprovalMax webhook event into 'submitted', 'approved', or 'rejected'.
+    Classify an ApprovalMax webhook event into 'submitted', 'approved', 'rejected', or 'unknown'.
 
-    Rejection keywords are checked BEFORE approval keywords so events like
-    'ApprovalRejected' are never misclassified as 'approved'.
+    - Rejection keywords are checked BEFORE approval keywords so events like
+      'ApprovalRejected' are never misclassified as 'approved'.
+    - Unknown or non-lifecycle events (e.g. 'CommentAdded', 'StepAssigned') return
+      'unknown' and are safely ignored rather than defaulting to bill submission.
     """
     et = (event_type or "").strip().lower()
     est = (event_sub_type or "").strip().lower()
-    combined = f"{et} {est}"
+    if not et and not est:
+        return "unknown"
+
+    combined = f"{et} {est}".strip()
 
     if any(kw in combined for kw in ("reject", "declin", "cancel")):
         return "rejected"
 
-    if (
-        any(kw in combined for kw in ("submit", "create", "new"))
-        or et == "workflowstarted"
+    if "submit" in combined or et in (
+        "workflowstarted",
+        "requestcreated",
+        "billcreated",
+        "created",
     ):
         return "submitted"
 
-    if any(kw in combined for kw in ("approv", "decid")):
+    if (
+        "approved" in combined
+        or et in ("decided", "approvaldecisionmade")
+        or est == "decided"
+    ):
         return "approved"
 
-    return "submitted"
+    return "unknown"
 
 
 def build_bill_folder_name(doc_name: str, vendor_name: str, request_id: str) -> str:
@@ -99,7 +110,7 @@ class BillLifecycleWorkflow:
         timestamp: str = "",
         token: str | None = None,
     ) -> SheetBillRowSchema | None:
-        """Orchestrate Drive bundling, AI/deterministic compliance review, and Sheet1/DB persistence."""
+        """Orchestrate Drive bundling, AI/deterministic compliance review, and Bill Reviews/DB persistence."""
         del timestamp
         bearer = token or self.approvalmax.get_access_token()
         data = self.approvalmax.get_request_details(
@@ -172,8 +183,18 @@ class BillLifecycleWorkflow:
             amount_match = bool(ai_res.get("amount_match", False))
             ai_decision = str(ai_res.get("overall_status", "FLAG"))
             requires_director = bool(ai_res.get("requires_director_approval", False))
-            policy_version = str(ai_res.get("policy_version") or self.settings.COMPLIANCE_POLICY_VERSION)
+            policy_version = str(
+                ai_res.get("policy_version")
+                or getattr(getattr(self.reviewer, "policy", None), "version", None)
+                or self.settings.COMPLIANCE_POLICY_VERSION
+                or "uganda_v1"
+            )
             ai_review_text = str(ai_res.get("summary_formatted") or ai_res.get("summary") or "")
+            ai_comment = str(ai_res.get("comment") or "").strip() or format_review_comment(
+                ai_decision,
+                str(ai_res.get("summary") or ai_review_text),
+                ai_res.get("checks"),
+            )
             raw_ext = (ai_res.get("raw_result") or {}).get("extracted_invoice") or {}
             ura_number = str(
                 raw_ext.get("ura_reference") or raw_ext.get("fiscal_document_number") or ""
@@ -208,9 +229,10 @@ class BillLifecycleWorkflow:
             amount_match=amount_match,
             ai_decision=ai_decision,
             ai_review=ai_review_text,
+            comments=ai_comment,
             drive_links=drive_links,
         )
-        row_dict = row_schema.to_sheetson_dict()
+        row_dict = row_schema.to_sheet_dict()
         sheets_row_idx = self.sheets.append_bill_row(row_dict)
 
         self._upsert_bill_db(
@@ -244,7 +266,7 @@ class BillLifecycleWorkflow:
         request_type: str,
         timestamp: str = "",
         token: str | None = None,
-    ) -> dict[str, Any] | None:
+    ) -> dict[str, Any]:
         """Orchestrate approval status sync, audit-report PDF append, and two-way Payment Tracker reconciliation."""
         bearer = token or self.approvalmax.get_access_token()
         data = self.approvalmax.get_request_details(
@@ -253,40 +275,61 @@ class BillLifecycleWorkflow:
             request_type=request_type,
             token=bearer,
         )
-        if not data:
-            logger.error(f"Aborting approval workflow: could not fetch details for {request_id}.")
-            return None
 
-        decision_date = format_iso_timestamp(
-            data.get("decisionDate") or timestamp or datetime.now(timezone.utc).isoformat()
-        )
-        doc_name = str(data.get("documentNumber") or data.get("name") or "").strip()
-        friendly_name = str(data.get("friendlyName") or "").strip()
-        description = clean_html(data.get("description") or "")
-        events_summary = summarize_events(data.get("events", []))
+        existing_meta = self._get_bill_reconciliation_meta_db(request_id)
+        fallback_ts = timestamp or datetime.now(timezone.utc).isoformat()
+
+        if data:
+            decision_date = format_iso_timestamp(data.get("decisionDate") or fallback_ts)
+            doc_name = (
+                str(data.get("documentNumber") or data.get("name") or "").strip()
+                or existing_meta["doc_name"]
+            )
+            friendly_name = (
+                str(data.get("friendlyName") or "").strip() or existing_meta["vendor_name"]
+            )
+            description = (
+                clean_html(data.get("description") or "") or existing_meta["description"]
+            )
+            events_summary = summarize_events(data.get("events", []))
+            attachments = data.get("attachments") or data.get("Attachments") or []
+        else:
+            logger.warning(
+                f"Could not fetch ApprovalMax details for approved bill {request_id}; "
+                "proceeding with webhook timestamp and cached metadata."
+            )
+            decision_date = format_iso_timestamp(fallback_ts)
+            doc_name = existing_meta["doc_name"]
+            friendly_name = existing_meta["vendor_name"]
+            description = existing_meta["description"]
+            events_summary = "Bill Approved"
+            attachments = []
 
         update_payload: dict[str, Any] = {
             "requestStatus": "Approved",
             "decisionDate": decision_date,
+            "comments": "Passed",
         }
         if events_summary:
             update_payload["events"] = events_summary
 
         # Append native ApprovalMax Audit Report PDF to the bill's Drive bundle if present
-        self._try_append_audit_report_to_drive(
-            company_id=company_id,
-            request_id=request_id,
-            doc_name=doc_name,
-            friendly_name=friendly_name,
-            attachments=data.get("attachments") or [],
-            token=bearer,
-        )
+        if attachments:
+            self._try_append_audit_report_to_drive(
+                company_id=company_id,
+                request_id=request_id,
+                doc_name=doc_name,
+                friendly_name=friendly_name,
+                attachments=attachments,
+                token=bearer,
+            )
 
-        # Two-way Payment Tracker sync + FDN backfill
+        # Two-way Payment Tracker sync + FDN backfill (checks both stored URA FDN and doc_name)
         backfill = self.reconciliation.reconcile_approved_bill_to_tracker(
             doc_name=doc_name,
             decision_date=decision_date,
             description=description,
+            ura_number=existing_meta["ura_number"],
         )
         update_payload.update(backfill)
 
@@ -308,7 +351,7 @@ class BillLifecycleWorkflow:
         timestamp: str = "",
         token: str | None = None,
     ) -> dict[str, Any]:
-        """Orchestrate rejection status sync to Sheet1 and database."""
+        """Orchestrate rejection status sync to Bill Reviews and database."""
         bearer = token or self.approvalmax.get_access_token()
         decision_date = format_iso_timestamp(
             timestamp or datetime.now(timezone.utc).isoformat()
@@ -356,12 +399,24 @@ class BillLifecycleWorkflow:
             return "Duplicate skipped"
 
         try:
-            token = self.approvalmax.get_access_token()
-            for item in parsed.Events:
-                if not item.RequestId or not item.CompanyId:
-                    continue
+            actionable_events = [
+                (item, classify_approvalmax_event(item.EventType, item.EventSubType))
+                for item in parsed.Events
+                if item.RequestId and item.CompanyId
+            ]
+            has_lifecycle_event = any(cat != "unknown" for _, cat in actionable_events)
+            token = self.approvalmax.get_access_token() if has_lifecycle_event else None
+
+            for item, category in actionable_events:
+                assert item.RequestId is not None and item.CompanyId is not None
                 set_correlation_id(f"am-{item.RequestId[:8]}")
-                category = classify_approvalmax_event(item.EventType, item.EventSubType)
+                if category == "unknown":
+                    logger.info(
+                        f"Ignoring unrecognized ApprovalMax event '{item.EventType}' "
+                        f"(sub='{item.EventSubType}') for {item.RequestId}."
+                    )
+                    continue
+
                 logger.info(
                     f"Dispatching ApprovalMax event '{item.EventType}' "
                     f"(sub='{item.EventSubType}') -> {category.upper()} for {item.RequestId}"
@@ -390,8 +445,10 @@ class BillLifecycleWorkflow:
                         item.TimeStamp,
                         token,
                     )
-            self._mark_webhook_status(event_record_id, "processed")
-            return "Done"
+
+            final_status = "processed" if has_lifecycle_event else "ignored"
+            self._mark_webhook_status(event_record_id, final_status)
+            return "Done" if has_lifecycle_event else "Ignored"
         except Exception as exc:
             logger.error(f"Error processing ApprovalMax webhook: {exc}", exc_info=True)
             self._mark_webhook_status(event_record_id, "failed", str(exc))
@@ -473,7 +530,7 @@ class BillLifecycleWorkflow:
                         WebhookEventRecord.idempotency_key == idem_key
                     )
                 )
-                if existing is not None and existing.status == "processed":
+                if existing is not None and existing.status in ("processed", "ignored"):
                     return -1
                 if existing is not None:
                     existing.status = "processing"
@@ -509,10 +566,10 @@ class BillLifecycleWorkflow:
                 if rec is not None:
                     rec.status = status
                     rec.error_message = error_message
-                    if status == "processed":
+                    if status in ("processed", "ignored"):
                         rec.processed_at = datetime.now(timezone.utc)
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug(f"Skipping DB webhook status update: {exc}", exc_info=True)
 
     @staticmethod
     def _upsert_bill_db(
@@ -592,6 +649,23 @@ class BillLifecycleWorkflow:
                     record.raw_payload_json = raw_json
         except Exception as exc:
             logger.debug(f"Skipping DB bill persistence: {exc}")
+
+    @staticmethod
+    def _get_bill_reconciliation_meta_db(request_id: str) -> dict[str, str]:
+        meta = {"doc_name": "", "ura_number": "", "vendor_name": "", "description": ""}
+        try:
+            with session_scope() as session:
+                record = session.scalar(
+                    select(BillRecord).where(BillRecord.request_id == request_id)
+                )
+                if record is not None:
+                    meta["doc_name"] = str(record.document_number or "").strip()
+                    meta["ura_number"] = str(record.ura_number or "").strip()
+                    meta["vendor_name"] = str(record.vendor_name or "").strip()
+                    meta["description"] = str(record.description or "").strip()
+        except Exception as exc:
+            logger.debug(f"Skipping DB bill metadata lookup: {exc}")
+        return meta
 
     @staticmethod
     def _update_bill_status_db(

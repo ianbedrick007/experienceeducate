@@ -1,4 +1,4 @@
-"""Two-way reconciliation workflow between ApprovalMax bills (Sheet1) and URA fiscal invoices (Payment Tracker)."""
+"""Two-way reconciliation workflow between ApprovalMax bills (Bill Reviews) and URA fiscal invoices (Payment Tracker)."""
 
 from __future__ import annotations
 
@@ -37,7 +37,7 @@ class ReconciliationWorkflow:
         attachment_filename: str | None = None,
     ) -> PaymentTrackerRowSchema:
         """
-        Match an extracted URA fiscal document against Sheet1 bills, backfill URA FDN if needed,
+        Match an extracted URA fiscal document against Bill Reviews bills, backfill URA FDN if needed,
         and upsert the reconciled record into Payment Tracker and the database.
         """
         inv_number = str(extracted.get("fiscal_document_number") or "").strip()
@@ -51,16 +51,16 @@ class ReconciliationWorkflow:
         matched_request_id: str | None = None
 
         if inv_number:
-            sheet1_match = self.sheets.find_bill_by_ura_or_doc(inv_number)
-            if sheet1_match:
-                req_id = str(sheet1_match.get("requestId") or "").strip() or None
+            bill_match = self.sheets.find_bill_by_ura_or_doc(inv_number)
+            if bill_match:
+                req_id = str(bill_match.get("requestId") or "").strip() or None
                 matched_request_id = req_id
                 logger.info(
-                    f"Matched fiscal invoice '{inv_number}' to Sheet1 bill requestId={req_id} "
-                    f"(status={sheet1_match.get('requestStatus')})."
+                    f"Matched fiscal invoice '{inv_number}' to Bill Reviews bill requestId={req_id} "
+                    f"(status={bill_match.get('requestStatus')})."
                 )
 
-                current_ura = str(sheet1_match.get("uraNumber") or "").strip()
+                current_ura = str(bill_match.get("uraNumber") or "").strip()
                 if req_id and current_ura != inv_number:
                     self.sheets.update_bill_row_by_request_id(
                         req_id,
@@ -72,21 +72,21 @@ class ReconciliationWorkflow:
                     self._backfill_db_bill_ura(req_id, inv_number)
 
                 request_details = (
-                    clean_html(sheet1_match.get("description"))
-                    or clean_html(sheet1_match.get("additionalInformation"))
-                    or str(sheet1_match.get("friendlyName") or "").strip()
-                    or str(sheet1_match.get("documentName") or "").strip()
+                    clean_html(bill_match.get("description"))
+                    or clean_html(bill_match.get("additionalInformation"))
+                    or str(bill_match.get("friendlyName") or "").strip()
+                    or str(bill_match.get("documentName") or "").strip()
                 )
-                status = str(sheet1_match.get("requestStatus") or "").strip()
+                status = str(bill_match.get("requestStatus") or "").strip()
                 if "approv" in status.lower():
                     date_approved = format_iso_timestamp(
-                        sheet1_match.get("decisionDate") or sheet1_match.get("modifiedAt") or ""
+                        bill_match.get("decisionDate") or bill_match.get("modifiedAt") or ""
                     )
                 else:
                     date_approved = f"Pending ({status})" if status else "Pending Approval"
             else:
                 logger.info(
-                    f"No matching Sheet1 bill found for fiscal invoice '{inv_number}'; "
+                    f"No matching Bill Reviews bill found for fiscal invoice '{inv_number}'; "
                     "recording finance approval as Pending Approval."
                 )
 
@@ -98,7 +98,7 @@ class ReconciliationWorkflow:
             amount=amount,
             date_approved_by_finance=date_approved,
         )
-        tracker_dict = tracker_row.to_sheetson_dict()
+        tracker_dict = tracker_row.to_sheet_dict()
 
         tracker_row_index: int | None = None
         existing_tracker = (
@@ -135,7 +135,7 @@ class ReconciliationWorkflow:
     ) -> dict[str, str]:
         """
         When an ApprovalMax bill is approved, locate any matching Payment Tracker row,
-        update its finance approval date, and return any official FDN to backfill onto Sheet1.
+        update its finance approval date, and return any official FDN to backfill onto Bill Reviews.
         """
         backfill_fields: dict[str, str] = {}
         lookup_key = (ura_number or doc_name or "").strip()
@@ -155,13 +155,29 @@ class ReconciliationWorkflow:
                 self.sheets.update_payment_tracker_row(row_idx, tracker_updates)
 
                 real_fdn = str(tracker_match.get("invoiceNumber") or "").strip()
-                if real_fdn and real_fdn != "N/A" and real_fdn != doc_name:
-                    backfill_fields["uraNumber"] = real_fdn
-                    backfill_fields["fiscalDocumentNumber"] = real_fdn
+                if real_fdn and real_fdn != "N/A":
+                    self._update_db_invoice_approval(real_fdn, decision_date)
+                    if real_fdn != doc_name:
+                        backfill_fields["uraNumber"] = real_fdn
+                        backfill_fields["fiscalDocumentNumber"] = real_fdn
         except Exception as exc:
             logger.warning(f"Error during approval two-way Payment Tracker sync: {exc}")
 
         return backfill_fields
+
+    @staticmethod
+    def _update_db_invoice_approval(fiscal_document_number: str, decision_date: str) -> None:
+        try:
+            with session_scope() as session:
+                record = session.scalar(
+                    select(FiscalInvoiceRecord).where(
+                        FiscalInvoiceRecord.fiscal_document_number == fiscal_document_number
+                    )
+                )
+                if record is not None:
+                    record.date_approved_by_finance = decision_date
+        except Exception as exc:
+            logger.debug(f"Skipping DB fiscal invoice approval sync: {exc}")
 
     @staticmethod
     def _backfill_db_bill_ura(request_id: str, ura_number: str) -> None:

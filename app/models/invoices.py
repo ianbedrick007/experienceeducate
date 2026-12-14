@@ -55,8 +55,8 @@ class PaymentTrackerRowSchema(BaseModel):
     amount: float = 0.0
     date_approved_by_finance: str = "Pending Approval"
 
-    def to_sheetson_dict(self) -> dict[str, Any]:
-        """Serialize to exact column headers configured in Sheetson Payment Tracker."""
+    def to_sheet_dict(self) -> dict[str, Any]:
+        """Serialize to exact column headers configured in Google Sheets (Payment Tracker)."""
         return {
             "date": self.date,
             "invoiceNumber": self.invoice_number or "N/A",
@@ -65,6 +65,8 @@ class PaymentTrackerRowSchema(BaseModel):
             "amount": self.amount,
             "dateApprovedByFinance": self.date_approved_by_finance,
         }
+
+    to_sheetson_dict = to_sheet_dict
 
 
 class FiscalInvoiceReadSchema(BaseModel):

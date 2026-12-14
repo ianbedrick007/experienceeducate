@@ -1,10 +1,10 @@
 /**
- * Automatically sorts Sheet1 in descending order (latest to oldest) by the "createdAt" column.
+ * Automatically sorts Bill Reviews in descending order (latest to oldest) by the "createdAt" column.
  *
  * Setup in Google Sheets:
  * 1. Open your Google Sheet -> Extensions -> Apps Script.
  * 2. Paste this code into Code.gs and save.
- * 3. Select `sortSheet1Descending` in the toolbar and click Run once to authorize and sort existing rows.
+ * 3. Select `sortBillReviewsDescending` in the toolbar and click Run once to authorize and sort existing rows.
  * 4. Go to Triggers (alarm clock icon on the left) -> "+ Add Trigger":
  *    - Choose which function to run: onSheetChange
  *    - Select event source: From spreadsheet
@@ -12,14 +12,14 @@
  *    - Save.
  */
 
-const SHEET_NAME = "Sheet1";
+const SHEET_NAME = "Bill Reviews";
 const SORT_COLUMN_HEADER = "createdAt";
 
 function onSheetChange(e) {
-  sortSheet1Descending();
+  sortBillReviewsDescending();
 }
 
-function sortSheet1Descending() {
+function sortBillReviewsDescending() {
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(10000)) {
     return;

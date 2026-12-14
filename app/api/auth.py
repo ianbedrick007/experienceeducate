@@ -46,14 +46,10 @@ async def approvalmax_oauth_callback(
         raise HTTPException(status_code=400, detail="Missing OAuth authorization code")
 
     try:
-        tokens = client.exchange_authorization_code(code)
-        access_preview = f"{tokens.access_token[:15]}..." if tokens.access_token else None
-        refresh_preview = f"{tokens.refresh_token[:15]}..." if tokens.refresh_token else None
+        client.exchange_authorization_code(code)
         return OAuthCallbackResponse(
             status="success",
             message="OAuth exchange successful! ApprovalMax is now authorized and connected.",
-            access_token_preview=access_preview,
-            refresh_token_preview=refresh_preview,
         )
     except RuntimeError as exc:
         logger.error(f"ApprovalMax OAuth token exchange failed: {exc}")

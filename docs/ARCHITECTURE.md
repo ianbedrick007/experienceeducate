@@ -10,9 +10,11 @@ app/
   api/              # Thin FastAPI HTTP controllers (webhooks.py, auth.py, health.py, dependencies.py)
   workflows/        # Business orchestration (bill_lifecycle.py, fiscal_email.py, reconciliation.py)
   integrations/     # Pure external API clients (approvalmax.py, nylas.py, google_drive.py, google_sheets.py, openrouter.py)
-  compliance/       # Versioned YAML policies (policies/uganda_v1.yaml), deterministic rules, AI reviewer & extractor
+  compliance/       # Policy loader, deterministic rules, AI reviewer & extractor
   models/           # SQLAlchemy 2.0 ORM models & Pydantic schemas (bills.py, invoices.py, webhook_events.py, oauth_tokens.py)
   core/             # Settings (pydantic-settings), structured logging, Sentry init, HMAC security, PDF/text helpers
+config/
+  compliance/       # Immutable versioned YAML compliance policies (uganda_v1.yaml, ...)
 scripts/            # Dev & ops CLIs (run_local.py, manage_webhook.py, get_google_token.py, sort_sheet1.gs)
 docs/               # PRD.md, ARCHITECTURE.md, RUNBOOK.md
 tests/              # Unit & golden-fixture test suites (fixtures/*.json, test_*.py)
@@ -50,9 +52,9 @@ flowchart TD
 | :--- | :--- | :--- |
 | **`app/api/`** | HTTP routing, header/query extraction, HMAC signature validation gate, enqueuing background tasks, returning typed Pydantic responses. | Direct third-party REST calls, PDF manipulation, SQL queries, compliance calculations. |
 | **`app/workflows/`** | Multi-step business processes across Drive, Sheets, Compliance, and Database; temporary file lifecycle cleanup; webhook idempotency tracking; two-way sheet reconciliation. | Raw FastAPI `Request`/`HTTPException` objects, hardcoded compliance thresholds. |
-| **`app/compliance/`** | Loading versioned YAML policy specs (`policies/uganda_v1.yaml`), running deterministic arithmetic/date/threshold rules, rendering policy-aligned prompts, parsing multimodal extraction outputs. | Google Drive uploads, Sheetson writes, ApprovalMax/Nylas HTTP calls. |
+| **`app/compliance/`** | Loading versioned YAML policy specs (`config/compliance/*.yaml`), running deterministic arithmetic/date/threshold rules, rendering policy-aligned prompts, parsing multimodal extraction outputs. | Google Drive uploads, Google Sheets writes, ApprovalMax/Nylas HTTP calls. |
 | **`app/integrations/`** | Pure, stateless or token-managed client wrappers around a single external provider (`ApprovalMaxClient`, `NylasClient`, `GoogleDriveClient`, `GoogleSheetsClient`, `OpenRouterClient`). | Cross-service orchestration (e.g., `ApprovalMaxClient` never calls Drive, Sheets, or OpenRouter). |
-| **`app/models/`** | SQLAlchemy 2.0 declarative tables (`bills`, `fiscal_invoices`, `webhook_events`, `oauth_tokens`), DB engine/session management, and Pydantic v2 DTOs / Sheetson row serializers. | External network I/O or business workflow branching. |
+| **`app/models/`** | SQLAlchemy 2.0 declarative tables (`bills`, `fiscal_invoices`, `webhook_events`, `oauth_tokens`), DB engine/session management, and Pydantic v2 DTOs / Google Sheets row serializers. | External network I/O or business workflow branching. |
 | **`app/core/`** | `Settings` (`pydantic-settings`), correlation-ID structured logging (console, rotating file, optional JSON), Sentry SDK setup with header scrubbing, HMAC verifiers, and pure `pypdf`/`Pillow` helpers. | Domain-specific models or external service clients. |
 
 ---
@@ -83,7 +85,7 @@ sequenceDiagram
     WF->>Drive: create_or_get_folder() + upload_file(Combined.pdf)
     WF->>Rev: review_bill(bill_data, attachment_paths)
     Rev-->>WF: PASS / FLAG / REJECT + extracted URA ref
-    WF->>Sheets: append_bill_row(Sheet1) + sort_bills_sheet_by_date()
+    WF->>Sheets: append_bill_row(Bill Reviews) + sort_bills_sheet_by_date()
     WF->>DB: Upsert BillRecord + mark webhook processed
 
     Note over AM,DB: Later: Bill Approved in ApprovalMax
@@ -94,7 +96,7 @@ sequenceDiagram
     WF->>Drive: Optional append Audit Report PDF in-place
     WF->>Recon: reconcile_approved_bill_to_tracker()
     Recon->>Sheets: Update Payment Tracker approval date & read official FDN
-    WF->>Sheets: update_bill_row_by_request_id(Sheet1)
+    WF->>Sheets: update_bill_row_by_request_id(Bill Reviews)
     WF->>DB: Update BillRecord status = Approved
 ```
 
@@ -123,8 +125,8 @@ sequenceDiagram
     EWF->>Ext: extract(pdf_path) via OpenRouter / Regex fallback
     Ext-->>EWF: ExtractedInvoiceSchema (FDN, Trade Name, Gross Amount, Date)
     EWF->>Recon: reconcile_fiscal_invoice_to_tracker()
-    Recon->>Sheets: find_bill_by_ura_or_doc(Sheet1)
-    Recon->>Sheets: Backfill official URA FDN on Sheet1 (if matched)
+    Recon->>Sheets: find_bill_by_ura_or_doc(Bill Reviews)
+    Recon->>Sheets: Backfill official URA FDN on Bill Reviews (if matched)
     Recon->>Sheets: Upsert Payment Tracker row
     Recon->>DB: Upsert FiscalInvoiceRecord
 ```
@@ -183,5 +185,5 @@ erDiagram
 ```
 
 - **Default Local Store**: SQLite (`educate_finance.db`), configurable via `DATABASE_URL` to PostgreSQL in cloud deployments without code changes.
-- **Operational Finance Views**: Synchronized to Google Sheets (`Sheet1` and `Payment Tracker`) via Sheetson v2 + native Google Sheets API v4 sorting.
+- **Operational Finance Views**: Synchronized directly to Google Sheets (`Bill Reviews` and `Payment Tracker`) via native Google Sheets API v4.
 - **Document Archive**: Consolidated compliance PDFs stored in Google Drive under `GOOGLE_DRIVE_FOLDER_ID`.

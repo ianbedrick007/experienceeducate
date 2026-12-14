@@ -10,6 +10,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request, Response
 
 from app.api import api_router
+from app.compliance.policy import load_policy
 from app.core.config import Settings, get_settings
 from app.core.logging import get_logger, set_correlation_id, setup_logging
 from app.core.sentry import init_sentry
@@ -26,9 +27,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         init_db(active_settings.DATABASE_URL)
+        active_policy = load_policy(
+            active_settings.COMPLIANCE_POLICY_VERSION or None,
+            policies_dir=active_settings.COMPLIANCE_POLICY_DIR,
+        )
         logger.info(
             f"Started {active_settings.APP_NAME} v{active_settings.APP_VERSION} "
-            f"(env={active_settings.APP_ENV}, policy={active_settings.COMPLIANCE_POLICY_VERSION})"
+            f"(env={active_settings.APP_ENV}, policy={active_policy.version})"
         )
         yield
 

@@ -8,14 +8,22 @@ import tempfile
 import unittest
 from datetime import date
 from pathlib import Path
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import pypdf
+import yaml
 from PIL import Image
+from pydantic import ValidationError
 
 from app.compliance.extractor import FiscalInvoiceExtractor, extract_invoice_via_regex
-from app.compliance.policy import load_policy
-from app.compliance.reviewer import ComplianceReviewer
+from app.compliance.policy import (
+    CompliancePolicy,
+    clear_policy_cache,
+    list_available_policy_versions,
+    load_policy,
+    resolve_active_policy_version,
+)
+from app.compliance.reviewer import ComplianceReviewer, build_reviewer_system_prompt
 from app.compliance.rules import (
     clean_numerical_value,
     evaluate_compliance_suite,
@@ -137,6 +145,113 @@ class TestCompliancePolicyAndDeterministicRules(unittest.TestCase):
         self.assertTrue(has_fiscal_document_indicator("Invoice FDN 991122", self.policy))
         self.assertFalse(has_fiscal_document_indicator("Weekly team standup agenda", self.policy))
 
+    def test_multi_currency_director_threshold_and_fx_fallback(self) -> None:
+        # 1. Direct USD threshold from YAML (USD: 554.0)
+        usd_below = validate_director_threshold(400.0, self.policy, currency_code="USD")
+        self.assertEqual(usd_below["result"], "PASS")
+        self.assertFalse(usd_below["requires_director"])
+
+        usd_above = validate_director_threshold(600.0, self.policy, currency_code="USD")
+        self.assertEqual(usd_above["result"], "FLAG")
+        self.assertTrue(usd_above["requires_director"])
+        self.assertIn("554 USD", usd_above["label"])
+
+        # 2. Unlisted currency (KES) with valid exchangeRate into UGX
+        kes_high = validate_director_threshold(
+            100_000.0, self.policy, currency_code="KES", exchange_rate=28.5
+        )
+        self.assertEqual(kes_high["result"], "FLAG")
+        self.assertTrue(kes_high["requires_director"])
+        self.assertIn("2,850,000.00 UGX", kes_high["detail"])
+
+        kes_low = validate_director_threshold(
+            20_000.0, self.policy, currency_code="KES", exchange_rate=28.5
+        )
+        self.assertEqual(kes_low["result"], "PASS")
+        self.assertFalse(kes_low["requires_director"])
+
+        # 3. Unlisted currency (EUR) without valid exchangeRate -> FLAG (no silent pass)
+        eur_unknown_fx = validate_director_threshold(
+            900.0, self.policy, currency_code="EUR", exchange_rate=1.0
+        )
+        self.assertEqual(eur_unknown_fx["result"], "FLAG")
+        self.assertFalse(eur_unknown_fx["requires_director"])
+        self.assertIn("No threshold configured for currency 'EUR'", eur_unknown_fx["detail"])
+
+    def test_version_discovery_env_selection_and_yaml_rule_overrides(self) -> None:
+        clear_policy_cache()
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_path = Path(tmp_dir)
+            base_dict = self.policy.model_dump(by_alias=True)
+
+            # Write v1, v2, and v10 to verify natural version sort (v10 > v2 > v1)
+            for ver_num, ugx_limit in ((1, 2_000_000.0), (2, 3_000_000.0), (10, 5_000_000.0)):
+                doc = json.loads(json.dumps(base_dict))
+                doc["version"] = f"uganda_v{ver_num}"
+                doc["rules"]["director_threshold"]["thresholds_by_currency"]["UGX"] = ugx_limit
+                if ver_num == 2:
+                    # Promote stale invoice violation from FLAG -> FAIL and disable business_class
+                    doc["rules"]["invoice_recency"]["on_violation"] = "FAIL"
+                    doc["rules"]["business_class"]["enabled"] = False
+                with open(tmp_path / f"uganda_v{ver_num}.yaml", "w", encoding="utf-8") as handle:
+                    yaml.safe_dump(doc, handle)
+
+            self.assertEqual(
+                list_available_policy_versions(tmp_path),
+                ["uganda_v1", "uganda_v2", "uganda_v10"],
+            )
+
+            # Unset COMPLIANCE_POLICY_VERSION -> defaults to highest natural version (uganda_v10)
+            with patch.dict(os.environ, {"COMPLIANCE_POLICY_VERSION": ""}, clear=False):
+                self.assertEqual(resolve_active_policy_version(policies_dir=tmp_path), "uganda_v10")
+                v10_policy = load_policy(policies_dir=tmp_path)
+                self.assertEqual(v10_policy.version, "uganda_v10")
+                self.assertEqual(v10_policy.thresholds.director_approval_ugx, 5_000_000.0)
+
+            # Explicit COMPLIANCE_POLICY_VERSION=uganda_v2 pins v2 and enforces YAML severity overrides
+            with patch.dict(os.environ, {"COMPLIANCE_POLICY_VERSION": "uganda_v2"}, clear=False):
+                v2_policy = load_policy(policies_dir=tmp_path)
+                self.assertEqual(v2_policy.version, "uganda_v2")
+
+                # Stale invoice now resolves to FAIL -> REJECT purely from YAML edit
+                suite = evaluate_compliance_suite(
+                    bill_data={
+                        "friendlyName": "Acme Ltd",
+                        "total": 500_000.0,
+                        "currencyCode": "UGX",
+                        "date": "2026-07-01",
+                        "description": "Supplies",
+                        "businessClass": "INVALID_CLASS",
+                    },
+                    llm_result={
+                        "extracted_invoice": {
+                            "vendor_name": "Acme Ltd",
+                            "invoice_amount": 500_000.0,
+                            "invoice_date": "2026-07-01",
+                            "ura_reference": "FDN-1",
+                        }
+                    },
+                    policy=v2_policy,
+                    reference_date=self.ref_date,
+                )
+                self.assertEqual(suite["overall_status"], "REJECT")
+                check_ids = [c["check_id"] for c in suite["checks"]]
+                self.assertNotIn("CHK-07", check_ids)  # business_class disabled in v2
+
+                # Prompt dynamically omits disabled business_class rule and reflects 3,000,000 UGX
+                prompt = build_reviewer_system_prompt(v2_policy)
+                self.assertIn("3,000,000", prompt)
+                self.assertNotIn("BUSINESS CLASS VALIDATION", prompt)
+
+        # Fail-fast Pydantic validation on invalid YAML rule config
+        with self.assertRaises(ValidationError):
+            CompliancePolicy.model_validate(
+                {
+                    "version": "bad_v1",
+                    "rules": {"withholding_tax": {"rate": 1.5}},
+                }
+            )
+
 
 class TestGoldenComplianceFixtures(unittest.TestCase):
     """Golden-fixture regression tests for ComplianceReviewer and FiscalInvoiceExtractor."""
@@ -248,6 +363,37 @@ class TestGoldenComplianceFixtures(unittest.TestCase):
             with_audit = os.path.join(tmp_dir, "final_with_audit.pdf")
             append_pdf(combined, audit_pdf, with_audit)
             self.assertEqual(len(pypdf.PdfReader(with_audit).pages), 3)
+
+    def test_format_review_comment_passed_and_three_line_cap(self) -> None:
+        from app.compliance.reviewer import format_review_comment
+
+        # PASS always yields "Passed"
+        self.assertEqual(
+            format_review_comment("PASS", "All good.", ai_comment="Detailed note"),
+            "Passed",
+        )
+
+        # FLAG/REJECT with >3 lines from AI is capped at 3 lines
+        long_ai = "Line 1: Amount mismatch.\nLine 2: Missing URA receipt.\nLine 3: Older than 90 days.\nLine 4: Extra line."
+        comment = format_review_comment("REJECT", "Summary", ai_comment=long_ai)
+        lines = comment.splitlines()
+        self.assertEqual(len(lines), 3)
+        self.assertEqual(lines[0], "Line 1: Amount mismatch.")
+        self.assertEqual(lines[2], "Line 3: Older than 90 days.")
+
+        # Deterministic override: LLM said "Passed", but rule flagged -> uses check details (max 3 lines)
+        flagged_checks = [
+            {"result": "PASS", "label": "Mandatory", "detail": "OK"},
+            {"result": "FLAG", "label": "Director", "detail": "Exceeds 2,000,000 UGX threshold."},
+            {"result": "FAIL", "label": "Amount", "detail": "Bill total does not match invoice."},
+        ]
+        override_comment = format_review_comment(
+            "REJECT", "Summary", checks=flagged_checks, ai_comment="Passed"
+        )
+        self.assertNotEqual(override_comment, "Passed")
+        self.assertIn("Exceeds 2,000,000 UGX threshold.", override_comment)
+        self.assertIn("Bill total does not match invoice.", override_comment)
+        self.assertLessEqual(len(override_comment.splitlines()), 3)
 
 
 if __name__ == "__main__":

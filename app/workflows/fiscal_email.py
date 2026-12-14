@@ -46,7 +46,10 @@ class FiscalEmailWorkflow:
             settings=self.settings,
             sheets_client=self.sheets,
         )
-        self.policy = policy or load_policy(self.settings.COMPLIANCE_POLICY_VERSION)
+        self.policy = policy or load_policy(
+            self.settings.COMPLIANCE_POLICY_VERSION or None,
+            policies_dir=self.settings.COMPLIANCE_POLICY_DIR,
+        )
 
     def process_message(
         self,

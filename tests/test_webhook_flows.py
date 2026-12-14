@@ -8,7 +8,7 @@ import hmac
 import json
 import unittest
 from pathlib import Path
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 from fastapi.testclient import TestClient
 
@@ -19,6 +19,7 @@ from app.api.dependencies import (
     get_fiscal_email_workflow,
 )
 from app.core.config import Settings
+from app.core.sentry import _scrub_sensitive_data, init_sentry
 from app.main import create_app
 from app.models.database import init_db
 from app.models.oauth_tokens import OAuthTokenPayload
@@ -166,12 +167,62 @@ class TestWebhookAndAuthEndpoints(unittest.TestCase):
         self.assertEqual(cb_resp.status_code, 200)
         cb_json = cb_resp.json()
         self.assertEqual(cb_json["status"], "success")
-        self.assertNotIn("INITIAL_ACCESS_TOKEN", cb_json)
+        # Ensure zero token values or token previews ever appear in /callback HTTP responses
+        for forbidden_key in (
+            "access_token",
+            "refresh_token",
+            "access_token_preview",
+            "refresh_token_preview",
+            "INITIAL_ACCESS_TOKEN",
+            "INITIAL_REFRESH_TOKEN",
+        ):
+            self.assertNotIn(forbidden_key, cb_json)
+        self.assertNotIn("access_token_abcdef", cb_resp.text)
+        self.assertNotIn("refresh_token_abcdef", cb_resp.text)
         self.mock_am_client.exchange_authorization_code.assert_called_once_with("one_time_code_12345")
 
         denied = self.client.get("/callback?error=access_denied&error_description=User+cancelled")
         self.assertEqual(denied.status_code, 200)
         self.assertEqual(denied.json()["status"], "error")
+
+    @patch("app.core.sentry.sentry_sdk.init")
+    def test_sentry_initialization_and_sensitive_data_scrubbing(
+        self, mock_sentry_init: MagicMock
+    ) -> None:
+        # Disabled when SENTRY_DSN is empty
+        self.assertFalse(init_sentry(Settings(SENTRY_DSN="")))
+        mock_sentry_init.assert_not_called()
+
+        # Enabled when SENTRY_DSN is set
+        dsn = "https://public@o12345.ingest.sentry.io/67890"
+        self.assertTrue(
+            init_sentry(Settings(SENTRY_DSN=dsn, APP_ENV="production", APP_VERSION="2.0.0"))
+        )
+        mock_sentry_init.assert_called_once()
+        init_kwargs = mock_sentry_init.call_args.kwargs
+        self.assertEqual(init_kwargs["dsn"], dsn)
+        self.assertEqual(init_kwargs["environment"], "production")
+        self.assertFalse(init_kwargs["send_default_pii"])
+
+        # Scrub sensitive headers and OAuth code query strings
+        raw_event = {
+            "request": {
+                "headers": {
+                    "Authorization": "Bearer super_secret",
+                    "x-am-signature": "am_sig_123",
+                    "x-nylas-signature": "nylas_sig_456",
+                    "Content-Type": "application/json",
+                },
+                "query_string": "code=secret_oauth_code_999&state=abc",
+            }
+        }
+        scrubbed = _scrub_sensitive_data(raw_event, {})
+        headers = scrubbed["request"]["headers"]
+        self.assertEqual(headers["Authorization"], "[REDACTED]")
+        self.assertEqual(headers["x-am-signature"], "[REDACTED]")
+        self.assertEqual(headers["x-nylas-signature"], "[REDACTED]")
+        self.assertEqual(headers["Content-Type"], "application/json")
+        self.assertEqual(scrubbed["request"]["query_string"], "code=[REDACTED]&state=abc")
 
 
 if __name__ == "__main__":

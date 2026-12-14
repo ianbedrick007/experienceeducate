@@ -18,7 +18,7 @@ Prior to automation, finance officers had to manually:
 | Persona | Role & Goals |
 | :--- | :--- |
 | **Requester / Field Coordinator** | Submits bills or expense claims in ApprovalMax; needs fast turnaround and clear feedback when mandatory documentation is missing. |
-| **Finance Officer** | Reviews `Sheet1` (Bills Ledger) and `Payment Tracker`; relies on automated PASS / FLAG / REJECT compliance summaries and consolidated Google Drive PDF bundles. |
+| **Finance Officer** | Reviews `Bill Reviews` (Bills Ledger) and `Payment Tracker`; relies on automated PASS / FLAG / REJECT compliance summaries and consolidated Google Drive PDF bundles. |
 | **Finance Manager & Country Director** | Approves validated bills; Country Director reviews flagged high-value expenditures ($\ge$ UGX 2,000,000). |
 | **Internal & External Auditors** | Inspects single-file Google Drive compliance bundles (`{DocumentNumber}_Combined.pdf` + appended ApprovalMax Audit Report) and URA EFRIS FDN traceability. |
 
@@ -35,21 +35,21 @@ Prior to automation, finance officers had to manually:
   - Multimodal LLM (`OpenRouterClient`) extracts URA invoice entities (`vendor_name`, `invoice_amount`, `invoice_date`, `ura_reference`) and checks document completeness.
   - Deterministic Python rules (`app/compliance/rules.py`) enforce policy thresholds from `uganda_v1.yaml`.
 - **Ledger Persistence**:
-  - Inserts a complete record (bill metadata, requester profile, compliance status, per-check breakdown, and Google Drive folder/file links) into Google Sheets (`Sheet1`), sorts newest-first, persists to SQLAlchemy (`bills`), and writes a local CSV backup if enabled.
+  - Inserts a complete record (bill metadata, requester profile, compliance status, per-check breakdown, and Google Drive folder/file links) into Google Sheets (`Bill Reviews`), sorts newest-first, persists to SQLAlchemy (`bills`), and writes a local CSV backup if enabled.
 
 ### 3.2 Bill Approval, Audit Trail Appending & Rejection (`Approved` / `Rejected`)
 - **Trigger**: ApprovalMax decision webhook (`Approved`, `Decided`, `ApprovalDecisionMade`, `Rejected`, `ApprovalRejected`, `Cancelled`).
 - **Audit Bundle Completion**: When an approved bill includes an ApprovalMax Audit Report PDF, appends the audit trail pages to the end of the existing `{DocumentNumber}_Combined.pdf` in Google Drive in-place (preserving share URLs).
-- **Status Synchronization**: Updates `requestStatus`, `decisionDate`, and `events` on `Sheet1` and in the `bills` database table.
+- **Status Synchronization**: Updates `requestStatus`, `decisionDate`, and `events` on `Bill Reviews` and in the `bills` database table.
 
 ### 3.3 URA Fiscal Email Ingestion (`Nylas message.created`)
 - **Trigger**: Nylas v3 webhook (`message.created` / `message.updated`).
 - **Fiscal Keyword Filtering**: Scans subject, body, snippet, and attachment filenames against versioned policy regex patterns (`Fiscal Document Number`, `URA E-Invoice`, `Electronic Fiscal Receipt`, `FDN`, etc.).
 - **Multimodal Extraction & Fallback**: Extracts `fiscal_document_number`, `trade_name`, `gross_amount`, and `invoice_date` via OpenRouter multimodal AI, falling back to deterministic regex over `pypdf` text if OpenRouter is unavailable.
 
-### 3.4 Two-Way Cross-Sheet Reconciliation (`Sheet1` $\leftrightarrow$ `Payment Tracker`)
-- **Email $\rightarrow$ Bill**: When a URA fiscal email arrives, searches `Sheet1` by URA number or document number, backfills the official FDN onto `Sheet1` if missing, pulls requester description and finance approval date, and upserts the row in `Payment Tracker`.
-- **Approval $\rightarrow$ Tracker**: When a bill is approved in ApprovalMax, locates any matching invoice in `Payment Tracker`, updates `dateApprovedByFinance`, and backfills the official FDN onto `Sheet1`.
+### 3.4 Two-Way Cross-Sheet Reconciliation (`Bill Reviews` $\leftrightarrow$ `Payment Tracker`)
+- **Email $\rightarrow$ Bill**: When a URA fiscal email arrives, searches `Bill Reviews` by URA number or document number, backfills the official FDN onto `Bill Reviews` if missing, pulls requester description and finance approval date, and upserts the row in `Payment Tracker`.
+- **Approval $\rightarrow$ Tracker**: When a bill is approved in ApprovalMax, locates any matching invoice in `Payment Tracker`, updates `dateApprovedByFinance`, and backfills the official FDN onto `Bill Reviews`.
 
 ---
 

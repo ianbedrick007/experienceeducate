@@ -36,13 +36,11 @@ class OAuthTokenPayload(BaseModel):
 
 
 class OAuthCallbackResponse(BaseModel):
-    """HTTP response returned by the /callback OAuth endpoint."""
+    """HTTP response returned by the /callback OAuth endpoint (never exposes token values)."""
 
     status: str
     message: str | None = None
     provider: str = "approvalmax"
-    access_token_preview: str | None = None
-    refresh_token_preview: str | None = None
     error: str | None = None
     error_description: str | None = None
     status_code: int | None = None

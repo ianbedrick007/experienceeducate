@@ -72,16 +72,17 @@ class Settings(BaseSettings):
     GOOGLE_CLIENT_SECRET_FILE: str = str(PROJECT_ROOT / "client_secret.json")
     GOOGLE_DRIVE_FOLDER_ID: str = ""
     GOOGLE_SPREADSHEET_ID: str = ""
+    GOOGLE_BILLS_SHEET_NAME: str = ""
+    GOOGLE_PAYMENT_TRACKER_SHEET_NAME: str = ""
 
-    # Sheetson REST API
-    SHEETSON_API_KEY: str = ""
+    # Legacy env fallbacks (optional, kept so existing .env files continue working)
     SHEETSON_SPREADSHEET_ID: str = ""
-    SHEETSON_SHEET_NAME: str = "Sheet1"
-    SHEETSON_PAYMENT_TRACKER_SHEET_NAME: str = "Payment Tracker"
-    SHEETSON_BASE_URL: str = "https://api.sheetson.com/v2/sheets"
+    SHEETSON_SHEET_NAME: str = ""
+    SHEETSON_PAYMENT_TRACKER_SHEET_NAME: str = ""
 
     # Compliance Policy
-    COMPLIANCE_POLICY_VERSION: str = "uganda_v1"
+    COMPLIANCE_POLICY_DIR: str = str(PROJECT_ROOT / "config" / "compliance")
+    COMPLIANCE_POLICY_VERSION: str = ""
 
     @property
     def project_root(self) -> Path:

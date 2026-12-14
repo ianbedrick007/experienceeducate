@@ -72,7 +72,7 @@ class BillAttachmentSchema(BaseModel):
 
 
 class SheetBillRowSchema(BaseModel):
-    """Canonical schema mapping a bill record to Educate!'s Google Sheet (Sheet1)."""
+    """Canonical schema mapping a bill record to Educate!'s Google Sheet (Bill Reviews)."""
 
     request_id: str
     version: Any = None
@@ -96,10 +96,11 @@ class SheetBillRowSchema(BaseModel):
     amount_match: bool = False
     ai_decision: str = "FLAG"
     ai_review: str = ""
+    comments: str = ""
     drive_links: list[str] = Field(default_factory=list)
 
-    def to_sheetson_dict(self) -> dict[str, Any]:
-        """Serialize to exact column headers configured in Sheetson Sheet1."""
+    def to_sheet_dict(self) -> dict[str, Any]:
+        """Serialize to exact column headers configured in Google Sheets (Bill Reviews)."""
         return {
             "requestId": self.request_id,
             "version": self.version,
@@ -125,8 +126,11 @@ class SheetBillRowSchema(BaseModel):
             "aiDecision": self.ai_decision,
             "aidecision": self.ai_decision,
             "aiReview": self.ai_review,
+            "comments": self.comments,
             "driveLinks": "\n".join(self.drive_links),
         }
+
+    to_sheetson_dict = to_sheet_dict
 
 
 class BillReadSchema(BaseModel):
